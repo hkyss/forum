@@ -1,10 +1,11 @@
 import { Flag, Lock } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/forum/pagination";
 import { PostActions } from "@/components/forum/post-actions";
+import { TopicTools } from "@/components/moderation/topic-tools";
 import { PollCard } from "@/components/forum/poll-card";
 import { PostCard } from "@/components/forum/post-card";
 import { SubscribeButton } from "@/components/forum/subscribe-button";
@@ -13,7 +14,14 @@ import { isSubscribed, myBookmarks, myReactions, reactionSummary } from "@/lib/f
 import { getPoll } from "@/lib/forum/polls";
 import { getTopicBySlug, listPosts, POSTS_PER_PAGE } from "@/lib/forum/queries";
 import { toPlainText } from "@/lib/markdown";
-import { canMarkSolution, canReply, getViewer, silenceReason } from "@/lib/permissions";
+import { mergedDestination } from "@/lib/moderation/topics";
+import {
+  canMarkSolution,
+  canReply,
+  getViewer,
+  isModeratorOf,
+  silenceReason
+} from "@/lib/permissions";
 import { registerTopicView } from "@/lib/forum/reading";
 import { ReplyBox } from "@/components/forum/reply-box";
 
@@ -45,7 +53,14 @@ export default async function TopicPage({ params, searchParams }: Props) {
   const viewer = await getViewer();
 
   const topic = await getTopicBySlug(viewer, slug);
-  if (!topic) notFound();
+
+  if (!topic) {
+    // Тема могла быть влита в другую: её адрес обязан приводить туда, где
+    // разговор продолжился, а не в «страница не найдена».
+    const destination = await mergedDestination(slug);
+    if (destination) redirect(`/t/${destination}`);
+    notFound();
+  }
 
   const page = Math.max(1, Number(pageParam ?? 1) || 1);
   const posts = await listPosts(viewer, topic.id, page);
@@ -161,6 +176,17 @@ export default async function TopicPage({ params, searchParams }: Props) {
           В этой категории вам нельзя отвечать.
         </Card>
       )}
+
+      {isModeratorOf(viewer, topic.categoryId) ? (
+        <TopicTools
+          topicId={topic.id}
+          posts={posts.items.map((item) => ({
+            id: item.id,
+            position: item.position,
+            excerpt: toPlainText(item.bodyMarkdown)
+          }))}
+        />
+      ) : null}
 
       {posts.total > POSTS_PER_PAGE ? (
         <p className="text-center text-xs text-muted-foreground">Сообщений в теме: {posts.total}</p>

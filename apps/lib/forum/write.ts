@@ -198,17 +198,22 @@ export async function createPost(
 
   const created = await db.transaction(async (tx) => {
     /*
-     * Номер сообщения обязан быть плотным и уникальным внутри темы, а два
-     * ответа могут прийти одновременно. Блокировка строки темы сериализует
-     * именно эти две вставки и ничего больше.
+     * Номер сообщения обязан быть уникальным внутри темы, а два ответа могут
+     * прийти одновременно. Блокировка строки темы сериализует именно эти две
+     * вставки и ничего больше.
+     *
+     * Номер берётся из максимума, а не из счётчика: разделение темы уносит
+     * часть сообщений и оставляет в нумерации пропуски — так постоянные ссылки
+     * на оставшиеся сообщения переживают разделение.
      */
-    const [locked] = await tx
-      .select({ postsCount: topic.postsCount })
-      .from(topic)
-      .where(eq(topic.id, topicRow.id))
-      .for("update");
+    await tx.select({ id: topic.id }).from(topic).where(eq(topic.id, topicRow.id)).for("update");
 
-    const position = (locked?.postsCount ?? 0) + 1;
+    const [highest] = await tx
+      .select({ position: sql<number>`coalesce(max(${post.position}), 0)::int` })
+      .from(post)
+      .where(eq(post.topicId, topicRow.id));
+
+    const position = (highest?.position ?? 0) + 1;
 
     const [postRow] = await tx
       .insert(post)
@@ -227,7 +232,7 @@ export async function createPost(
       await tx
         .update(topic)
         .set({
-          postsCount: position,
+          postsCount: sql`${topic.postsCount} + 1`,
           lastPostAt: now,
           lastPostId: postRow.id,
           lastPosterId: author.id,
@@ -247,7 +252,10 @@ export async function createPost(
         .where(eq(user.id, author.id));
     } else {
       // Пост на премодерации не двигает тему в ленте и не меняет счётчики.
-      await tx.update(topic).set({ postsCount: position }).where(eq(topic.id, topicRow.id));
+      await tx
+        .update(topic)
+        .set({ postsCount: sql`${topic.postsCount} + 1` })
+        .where(eq(topic.id, topicRow.id));
     }
 
     await tx

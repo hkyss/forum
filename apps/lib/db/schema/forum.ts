@@ -141,6 +141,16 @@ export const topic = pgTable(
     deletedById: text("deleted_by_id").references(() => user.id, { onDelete: "set null" }),
     deleteReason: text("delete_reason"),
 
+    /**
+     * Тема, в которую эту влили. Сама строка остаётся навсегда: по её адресу
+     * ходят ссылки из поисковиков и чужих сообщений, и они обязаны приводить
+     * туда, где теперь лежит разговор.
+     */
+    mergedIntoId: uuid("merged_into_id").references((): AnyPgColumn => topic.id, {
+      onDelete: "set null"
+    }),
+    mergedAt: timestamp("merged_at", { withTimezone: true }),
+
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 
