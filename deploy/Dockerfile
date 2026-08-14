@@ -34,8 +34,8 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
 # Standalone-сборка тянет за собой ровно те модули, что нужны в рантайме.
-COPY --from=build --chown=forum:forum /app/.next/standalone ./
-COPY --from=build --chown=forum:forum /app/.next/static ./.next/static
+COPY --from=build --chown=forum:forum /app/.next-build/standalone ./
+COPY --from=build --chown=forum:forum /app/.next-build/static ./.next-build/static
 COPY --from=build --chown=forum:forum /app/public ./public
 
 # Миграции и воркер живут вне standalone-выхода: им нужен исходник и tsx.
