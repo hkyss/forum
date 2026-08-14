@@ -53,7 +53,8 @@ export type JobPayloads = {
   [QUEUE.fanOutPost]: FanOutPostJob;
   [QUEUE.rebuildCounters]: { scope: "all" | "topic"; topicId?: string };
   [QUEUE.awardBadges]: AwardBadgesJob;
-  [QUEUE.sendDigest]: { frequency: "daily" | "weekly" };
+  /** Обход всех, кому пора: частоту решает настройка самого участника. */
+  [QUEUE.sendDigest]: Record<string, never>;
   [QUEUE.pruneExpired]: Record<string, never>;
 };
 

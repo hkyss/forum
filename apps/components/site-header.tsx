@@ -49,6 +49,12 @@ export async function SiteHeader() {
           >
             {t("members")}
           </Link>
+          <Link
+            href="/badges"
+            className="rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            Бейджи
+          </Link>
         </nav>
 
         <div className="ml-auto flex items-center gap-1">

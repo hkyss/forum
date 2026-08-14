@@ -148,6 +148,9 @@ export async function createTopic(
     isFirstPost: true
   });
 
+  // Счётчики автора изменились — бейджи могли догнать новый порог.
+  await enqueue(QUEUE.awardBadges, { userId: author.id });
+
   return { ok: true, value: { slug } };
 }
 
@@ -266,6 +269,8 @@ export async function createPost(
     mentionedUserIds: await resolveMentions(rendered.mentions),
     isFirstPost: false
   });
+
+  await enqueue(QUEUE.awardBadges, { userId: author.id });
 
   return { ok: true, value: { position: created.position, topicSlug: topicRow.slug } };
 }

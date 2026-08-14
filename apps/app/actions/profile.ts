@@ -5,7 +5,12 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { user } from "@/lib/db/schema";
+import {
+  digestPreference,
+  notificationPreference,
+  notificationTypeEnum,
+  user
+} from "@/lib/db/schema";
 import { LOCALE_COOKIE } from "@/i18n/request";
 import { getViewer } from "@/lib/permissions";
 
@@ -57,5 +62,50 @@ export async function updateProfileAction(
   revalidatePath(`/u/${viewer.user.username}`);
   revalidatePath("/", "layout");
 
+  return { ok: true };
+}
+
+const mailSchema = z.object({
+  emailNotifications: z.boolean(),
+  digestEnabled: z.boolean(),
+  digestFrequency: z.enum(["daily", "weekly"])
+});
+
+/**
+ * Настройки писем. Переключатель уведомлений один на все типы: разбирать
+ * одиннадцать видов по отдельности человек не станет, а вернуть письма после
+ * отписки из письма — обязан мочь.
+ */
+export async function updateMailPreferencesAction(
+  input: unknown
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const viewer = await getViewer();
+  if (!viewer.user) return { ok: false, error: "Требуется вход" };
+
+  const parsed = mailSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+
+  const { emailNotifications, digestEnabled, digestFrequency } = parsed.data;
+  const userId = viewer.user.id;
+
+  for (const type of notificationTypeEnum.enumValues) {
+    await db
+      .insert(notificationPreference)
+      .values({ userId, type, email: emailNotifications })
+      .onConflictDoUpdate({
+        target: [notificationPreference.userId, notificationPreference.type],
+        set: { email: emailNotifications }
+      });
+  }
+
+  await db
+    .insert(digestPreference)
+    .values({ userId, enabled: digestEnabled, frequency: digestFrequency })
+    .onConflictDoUpdate({
+      target: digestPreference.userId,
+      set: { enabled: digestEnabled, frequency: digestFrequency }
+    });
+
+  revalidatePath("/settings");
   return { ok: true };
 }

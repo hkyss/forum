@@ -5,15 +5,18 @@
  * Запускается как `npm run worker`; в compose это роль `worker`.
  */
 import { PgBoss } from "pg-boss";
-import { and, isNotNull, lt, sql } from "drizzle-orm";
+import { and, isNotNull, lt } from "drizzle-orm";
 import { db, sql as rawSql } from "../lib/db";
 import { notification, pushSubscription, actionRate, user } from "../lib/db/schema";
 import { env, pushEnabled } from "../lib/env";
 import { deliver } from "../lib/mail";
+import { evaluateBadges, usersDueForBadgeSweep } from "../lib/badges";
 import { fanOutPost } from "../lib/notifications/dispatch";
+import { sendDigestTo, usersDueForDigest } from "../lib/notifications/digest";
 import {
   ALL_QUEUES,
   QUEUE,
+  type AwardBadgesJob,
   type FanOutPostJob,
   type PushNotifyJob,
   type SendEmailJob
@@ -89,6 +92,32 @@ async function main() {
     }
   });
 
+  await boss.work<AwardBadgesJob>(QUEUE.awardBadges, { batchSize: 20 }, async (jobs) => {
+    for (const job of jobs) {
+      const awarded = await evaluateBadges(job.data.userId);
+      if (awarded.length) {
+        console.log(`[worker] бейджи выданы ${job.data.userId}: ${awarded.join(", ")}`);
+      }
+    }
+  });
+
+  await boss.work(QUEUE.sendDigest, async () => {
+    // Кому именно пора, решает настройка участника, а не расписание задачи:
+    // ежедневные и еженедельные разбираются одним обходом.
+    const due = await usersDueForDigest();
+    let sent = 0;
+
+    for (const userId of due) {
+      try {
+        if (await sendDigestTo(userId)) sent += 1;
+      } catch (error) {
+        console.error(`[worker] дайджест для ${userId} не собрался`, error);
+      }
+    }
+
+    console.log(`[worker] дайджест: разобрано ${due.length}, отправлено ${sent}`);
+  });
+
   await boss.work(QUEUE.pruneExpired, async () => {
     // Прочитанные уведомления старше двух месяцев никому не нужны.
     await db
@@ -111,10 +140,15 @@ async function main() {
       .set({ mutedUntil: null })
       .where(and(isNotNull(user.mutedUntil), lt(user.mutedUntil, new Date())));
 
-    await db.execute(sql`select 1`);
+    // Метрика «дней на форуме» растёт сама, поэтому бейджи нужно пересчитывать
+    // и без событий — раз в сутки, ограниченным списком.
+    for (const userId of await usersDueForBadgeSweep()) {
+      await boss.send(QUEUE.awardBadges, { userId });
+    }
   });
 
   await boss.schedule(QUEUE.pruneExpired, "17 4 * * *");
+  await boss.schedule(QUEUE.sendDigest, "0 9 * * *");
 
   console.log("[worker] очереди слушаются:", ALL_QUEUES.join(", "));
 }

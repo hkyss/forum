@@ -13,6 +13,7 @@ import {
   type subscriptionTargetEnum
 } from "../db/schema";
 import { notifyOne } from "../notifications/dispatch";
+import { enqueue, QUEUE } from "../queue";
 import { canMarkSolution, canWriteAtAll, type Viewer } from "../permissions";
 import { getSettings } from "../settings";
 import type { WriteResult } from "./write";
@@ -294,6 +295,8 @@ export async function markSolution(
       .set({ solutionsCount: sql`${user.solutionsCount} + 1` })
       .where(eq(user.id, row.postAuthorId));
 
+    await enqueue(QUEUE.awardBadges, { userId: row.postAuthorId });
+
     await notifyOne({
       userId: row.postAuthorId,
       actorId: me.id,
@@ -330,5 +333,8 @@ export async function grantReputation(
       .update(user)
       .set({ reputation: sql`${user.reputation} + ${points}` })
       .where(eq(user.id, userId));
+
+    // Репутация — тоже метрика бейджей.
+    await enqueue(QUEUE.awardBadges, { userId });
   }
 }
