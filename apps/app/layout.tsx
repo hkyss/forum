@@ -1,20 +1,48 @@
 import type { Metadata } from "next";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getMessages } from "next-intl/server";
 import type { ReactNode } from "react";
+import { Toaster } from "sonner";
+import { SiteHeader } from "@/components/site-header";
+import { ThemeProvider } from "@/components/theme-provider";
+import { getSettings } from "@/lib/settings";
 import "./styles.css";
 
-export const metadata: Metadata = {
-  title: "Project Skeleton",
-  description: "Minimal Next preset for the project skeleton"
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getSettings();
+  return {
+    title: { default: settings.forumName, template: `%s — ${settings.forumName}` },
+    description: settings.forumDescription,
+    openGraph: {
+      siteName: settings.forumName,
+      type: "website"
+    },
+    robots: settings.membersOnly ? { index: false, follow: false } : undefined
+  };
+}
 
-export default function RootLayout({
-  children
-}: Readonly<{
-  children: ReactNode;
-}>) {
+export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+  const locale = await getLocale();
+  const messages = await getMessages();
+
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang={locale} suppressHydrationWarning>
+      <body className="min-h-dvh">
+        <NextIntlClientProvider locale={locale} messages={messages}>
+          <ThemeProvider>
+            <div className="flex min-h-dvh flex-col">
+              <SiteHeader />
+              <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
+              <footer className="border-t border-border py-6">
+                <div className="mx-auto max-w-6xl px-4 text-sm text-muted-foreground">
+                  Работает на собственном движке форума
+                </div>
+              </footer>
+            </div>
+            <Toaster position="bottom-right" closeButton richColors />
+          </ThemeProvider>
+        </NextIntlClientProvider>
+      </body>
     </html>
   );
 }

@@ -1,0 +1,90 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { createPost, createTopic, deletePost, editPost } from "@/lib/forum/write";
+import { getViewer } from "@/lib/permissions";
+
+/**
+ * Серверные действия — тонкая оболочка: разобрать вход, взять смотрящего,
+ * позвать доменную операцию, сбросить кэш страницы. Ни одной проверки прав
+ * здесь нет намеренно, они живут внутри lib/forum/write.
+ */
+
+const replySchema = z.object({
+  topicId: z.string().uuid(),
+  body: z.string().min(1),
+  replyToPostId: z.string().uuid().optional()
+});
+
+export type ActionResult = { ok: true; redirectTo?: string } | { ok: false; error: string };
+
+export async function replyToTopicAction(input: unknown): Promise<ActionResult> {
+  const parsed = replySchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+
+  const viewer = await getViewer();
+  const result = await createPost(viewer, parsed.data);
+  if (!result.ok) return { ok: false, error: result.error };
+
+  revalidatePath(`/t/${result.value.topicSlug}`);
+  return {
+    ok: true,
+    redirectTo: `/t/${result.value.topicSlug}#post-${result.value.position}`
+  };
+}
+
+const topicSchema = z.object({
+  categorySlug: z.string().min(1),
+  title: z.string().min(3),
+  body: z.string().min(1),
+  tagSlugs: z.array(z.string()).max(10).optional()
+});
+
+export async function createTopicAction(input: unknown): Promise<ActionResult> {
+  const parsed = topicSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+
+  const viewer = await getViewer();
+  const result = await createTopic(viewer, parsed.data);
+  if (!result.ok) return { ok: false, error: result.error };
+
+  revalidatePath("/");
+  revalidatePath(`/c/${parsed.data.categorySlug}`);
+  return { ok: true, redirectTo: `/t/${result.value.slug}` };
+}
+
+const editSchema = z.object({
+  postId: z.string().uuid(),
+  body: z.string().min(1),
+  reason: z.string().max(200).optional()
+});
+
+export async function editPostAction(input: unknown): Promise<ActionResult> {
+  const parsed = editSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+
+  const viewer = await getViewer();
+  const result = await editPost(viewer, parsed.data);
+  if (!result.ok) return { ok: false, error: result.error };
+
+  revalidatePath(`/t/${result.value.topicSlug}`);
+  return { ok: true, redirectTo: `/t/${result.value.topicSlug}#post-${result.value.position}` };
+}
+
+const deleteSchema = z.object({
+  postId: z.string().uuid(),
+  reason: z.string().max(200).optional()
+});
+
+export async function deletePostAction(input: unknown): Promise<ActionResult> {
+  const parsed = deleteSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+
+  const viewer = await getViewer();
+  const result = await deletePost(viewer, parsed.data);
+  if (!result.ok) return { ok: false, error: result.error };
+
+  revalidatePath(`/t/${result.value.topicSlug}`);
+  return { ok: true };
+}

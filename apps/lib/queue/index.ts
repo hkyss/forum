@@ -73,6 +73,9 @@ export async function getBoss(): Promise<PgBoss> {
     });
     boss.on("error", (error: unknown) => console.error("[queue]", error));
     await boss.start();
+    // Очереди создаёт тот, кто первым до них дотянулся: веб-процесс не должен
+    // зависеть от того, поднимался ли когда-нибудь воркер.
+    await ensureQueues(boss);
     globalForQueue.__forumBoss = boss;
   }
   return globalForQueue.__forumBoss;
