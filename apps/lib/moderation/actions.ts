@@ -12,8 +12,10 @@ import {
   type reportTargetEnum,
   type sanctionEnum
 } from "../db/schema";
+import { consumeRate } from "../forum/antispam";
 import { notifyOne } from "../notifications/dispatch";
 import { isModeratorOf, type Viewer } from "../permissions";
+import { describeTarget } from "./target";
 import type { WriteResult } from "../forum/write";
 
 type SanctionKind = (typeof sanctionEnum.enumValues)[number];
@@ -325,12 +327,46 @@ export async function fileReport(
     details?: string;
   }
 ): Promise<WriteResult<{ id: string }>> {
-  if (!viewer.user) return { ok: false, error: "Требуется вход" };
+  const me = viewer.user;
+  if (!me) return { ok: false, error: "Требуется вход" };
+
+  // Жаловаться можно только на то, что видно самому жалобщику: иначе формой
+  // можно проверять, существует ли сообщение в закрытом разделе.
+  const target = await describeTarget(viewer, input.targetType, input.targetId);
+  if (!target) return { ok: false, error: "Не удалось найти то, на что вы жалуетесь" };
+
+  if (input.targetType === "user" && input.targetId === me.id) {
+    return { ok: false, error: "На себя жаловаться незачем" };
+  }
+
+  // Одна открытая жалоба на объект от одного участника: повторные только
+  // раздувают очередь, ничего не добавляя модератору.
+  const [duplicate] = await db
+    .select({ id: report.id })
+    .from(report)
+    .where(
+      and(
+        eq(report.reporterId, me.id),
+        eq(report.targetType, input.targetType),
+        eq(report.targetId, input.targetId),
+        eq(report.state, "open")
+      )
+    )
+    .limit(1);
+
+  if (duplicate) {
+    return { ok: false, error: "Вы уже пожаловались на это — модераторы разбираются" };
+  }
+
+  const withinRate = await consumeRate(`report:${me.id}`, 10, 3600);
+  if (!withinRate) {
+    return { ok: false, error: "Слишком много жалоб за час. Подождите." };
+  }
 
   const [row] = await db
     .insert(report)
     .values({
-      reporterId: viewer.user.id,
+      reporterId: me.id,
       targetType: input.targetType,
       targetId: input.targetId,
       reason: input.reason,

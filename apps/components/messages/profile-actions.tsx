@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageSquare, UserMinus, UserPlus } from "lucide-react";
+import { Flag, MessageSquare, UserMinus, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -13,10 +13,12 @@ import { Button } from "@/components/ui/button";
  * для него: заигнорированный не увидит ни запрета, ни причины.
  */
 export function ProfileActions({
+  userId,
   username,
   ignored,
   canIgnore
 }: {
+  userId: string;
   username: string;
   ignored: boolean;
   canIgnore: boolean;
@@ -61,6 +63,12 @@ export function ProfileActions({
           {isIgnored ? "Снять игнор" : "Игнорировать"}
         </Button>
       ) : null}
+
+      <Button asChild size="icon" variant="ghost" className="size-9" title="Пожаловаться">
+        <Link href={`/report?target=user&id=${userId}`} aria-label="Пожаловаться на участника">
+          <Flag />
+        </Link>
+      </Button>
     </div>
   );
 }

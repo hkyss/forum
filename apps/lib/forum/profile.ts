@@ -1,6 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { badge, post, topic, user, userBadge, type Role } from "../db/schema";
+import { toPlainText } from "../markdown";
 import { visibleCategoriesCondition, type Viewer } from "../permissions";
 
 export type Profile = {
@@ -74,7 +75,7 @@ export async function getProfile(username: string): Promise<Profile | null> {
 
 /** Последние сообщения участника — только из категорий, доступных смотрящему. */
 export async function recentActivity(viewer: Viewer, userId: string, limit = 20) {
-  return db
+  const rows = await db
     .select({
       postId: post.id,
       position: post.position,
@@ -99,4 +100,7 @@ export async function recentActivity(viewer: Viewer, userId: string, limit = 20)
     )
     .orderBy(desc(post.createdAt))
     .limit(limit);
+
+  // Список активности показывает текст, а не его оформление.
+  return rows.map((row) => ({ ...row, excerpt: toPlainText(row.excerpt) }));
 }

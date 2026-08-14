@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { setBookmarkNote } from "@/lib/forum/bookmarks";
 import {
   markSolution,
   toggleBookmark,
@@ -60,6 +61,23 @@ export async function toggleBookmarkAction(input: unknown) {
 
   if (parsed.data.path) revalidatePath(parsed.data.path);
   return { ok: true as const, bookmarked: result.value.bookmarked };
+}
+
+const noteSchema = z.object({
+  postId: z.string().uuid(),
+  note: z.string().max(300)
+});
+
+export async function setBookmarkNoteAction(input: unknown) {
+  const parsed = noteSchema.safeParse(input);
+  if (!parsed.success) return { ok: false as const, error: "Заметка слишком длинная" };
+
+  const viewer = await getViewer();
+  const result = await setBookmarkNote(viewer, parsed.data);
+  if (!result.ok) return { ok: false as const, error: result.error };
+
+  revalidatePath("/bookmarks");
+  return { ok: true as const, note: result.value.note };
 }
 
 const solutionSchema = z.object({ postId: z.string().uuid(), topicSlug: z.string() });

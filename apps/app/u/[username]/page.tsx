@@ -91,6 +91,7 @@ export default async function ProfilePage({ params }: Props) {
             </Link>
           ) : viewer.user ? (
             <ProfileActions
+              userId={profile.id}
               username={profile.username}
               ignored={ignoring.has(profile.id)}
               canIgnore={profile.role !== "admin" && profile.role !== "moderator"}

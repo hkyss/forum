@@ -6,24 +6,34 @@ import { ApprovePostButton, ResolveReportButtons } from "@/components/moderation
 import { TimeAgo } from "@/components/forum/time-ago";
 import { Badge, Card, EmptyState } from "@/components/ui/card";
 import { moderationQueue } from "@/lib/moderation/actions";
+import { REASON_LABEL, TARGET_LABEL, type ReportTargetType } from "@/lib/moderation/labels";
+import { describeTarget } from "@/lib/moderation/target";
 import { getViewer } from "@/lib/permissions";
 import { truncate } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Модерация" };
-
-const REASON_LABEL: Record<string, string> = {
-  spam: "Спам",
-  abuse: "Оскорбления",
-  off_topic: "Не по теме",
-  illegal: "Противозаконное",
-  other: "Другое"
-};
 
 export default async function ModerationPage() {
   const viewer = await getViewer();
   if (viewer.role !== "moderator" && viewer.role !== "admin") notFound();
 
   const { reports, pending, recent } = await moderationQueue(viewer);
+
+  // Модератору нужно видеть, на что жалуются, а не тип с идентификатором.
+  const targets = new Map(
+    (
+      await Promise.all(
+        reports.map(async (item) => {
+          const preview = await describeTarget(
+            viewer,
+            item.targetType as ReportTargetType,
+            item.targetId
+          );
+          return [item.id, preview] as const;
+        })
+      )
+    ).filter(([, preview]) => preview !== null)
+  );
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -45,10 +55,36 @@ export default async function ModerationPage() {
                   <p className="text-sm">
                     <Badge tone="warning">{REASON_LABEL[item.reason] ?? item.reason}</Badge>{" "}
                     <span className="text-muted-foreground">
-                      на {item.targetType} от {item.reporterName ?? "неизвестного"}
+                      на {TARGET_LABEL[item.targetType as ReportTargetType] ?? item.targetType} от{" "}
+                      {item.reporterName ?? "неизвестного"}
                     </span>
                   </p>
-                  {item.details ? <p className="mt-1 text-sm">{item.details}</p> : null}
+
+                  {targets.get(item.id) ? (
+                    <div className="mt-1 rounded-md bg-muted px-3 py-2">
+                      {targets.get(item.id)?.href ? (
+                        <Link
+                          href={targets.get(item.id)!.href!}
+                          className="text-sm font-medium hover:text-primary"
+                        >
+                          {targets.get(item.id)!.title}
+                        </Link>
+                      ) : (
+                        <p className="text-sm font-medium">{targets.get(item.id)!.title}</p>
+                      )}
+                      {targets.get(item.id)?.excerpt ? (
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {truncate(targets.get(item.id)!.excerpt!, 200)}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Обжалованное уже удалено или недоступно
+                    </p>
+                  )}
+
+                  {item.details ? <p className="mt-2 text-sm">{item.details}</p> : null}
                   <p className="mt-1 text-xs text-muted-foreground">
                     <TimeAgo date={item.createdAt} />
                   </p>

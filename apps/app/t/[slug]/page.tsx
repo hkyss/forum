@@ -1,7 +1,8 @@
-import { Lock } from "lucide-react";
+import { Flag, Lock } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/forum/pagination";
 import { PostActions } from "@/components/forum/post-actions";
 import { PostCard } from "@/components/forum/post-card";
@@ -88,7 +89,17 @@ export default async function TopicPage({ params, searchParams }: Props) {
           </h1>
 
           {viewer.user ? (
-            <SubscribeButton topicId={topic.id} topicSlug={topic.slug} subscribed={subscribed} />
+            <div className="flex items-center gap-1">
+              <SubscribeButton topicId={topic.id} topicSlug={topic.slug} subscribed={subscribed} />
+              <Button asChild variant="ghost" size="icon" title="Пожаловаться на тему">
+                <Link
+                  href={`/report?target=topic&id=${topic.id}`}
+                  aria-label="Пожаловаться на тему"
+                >
+                  <Flag />
+                </Link>
+              </Button>
+            </div>
           ) : null}
         </div>
 
