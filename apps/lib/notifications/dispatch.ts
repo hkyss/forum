@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   ignoredUser,
@@ -15,6 +15,7 @@ import { appUrl } from "../env";
 import { sendLetter } from "../mail";
 import { toPlainText } from "../markdown";
 import { enqueue, QUEUE, type FanOutPostJob } from "../queue";
+import { publish } from "../realtime/hub";
 
 type NotificationType = (typeof notificationTypeEnum.enumValues)[number];
 
@@ -32,6 +33,21 @@ const DEFAULTS: Record<NotificationType, { inApp: boolean; email: boolean; push:
   badge: { inApp: true, email: false, push: false },
   report_resolved: { inApp: true, email: false, push: false }
 };
+
+/**
+ * Запись уведомления и немедленный сигнал открытым вкладкам. Одна точка, через
+ * которую проходят все уведомления, — поэтому колокольчик не может отстать.
+ */
+async function store(values: typeof notification.$inferInsert): Promise<void> {
+  await db.insert(notification).values(values);
+
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(notification)
+    .where(and(eq(notification.userId, values.userId), isNull(notification.readAt)));
+
+  await publish({ kind: "notification", userId: values.userId, unread: row?.count ?? 0 });
+}
 
 async function channelsFor(userId: string, type: NotificationType) {
   const [row] = await db
@@ -156,7 +172,7 @@ export async function fanOutPost(job: FanOutPostJob): Promise<void> {
     const channels = await channelsFor(person.id, type);
 
     if (channels.inApp) {
-      await db.insert(notification).values({
+      await store({
         userId: person.id,
         actorId: job.authorId,
         type,
@@ -220,7 +236,7 @@ export async function notifyOne(input: {
   const channels = await channelsFor(input.userId, input.type);
   if (!channels.inApp) return;
 
-  await db.insert(notification).values({
+  await store({
     userId: input.userId,
     actorId: input.actorId ?? null,
     type: input.type,

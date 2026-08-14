@@ -1,8 +1,10 @@
-import { Bell, Mail, Search, Shield } from "lucide-react";
+import { Mail, Search, Shield } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { NotificationBell } from "@/components/notification-bell";
 import { Button } from "@/components/ui/button";
 import { UserMenu } from "@/components/user-menu";
+import { unreadCount } from "@/lib/notifications/queries";
 import { getViewer } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
 
@@ -61,11 +63,7 @@ export async function SiteHeader() {
                   <Mail />
                 </Link>
               </Button>
-              <Button asChild variant="ghost" size="icon" aria-label={t("notifications")}>
-                <Link href="/notifications">
-                  <Bell />
-                </Link>
-              </Button>
+              <NotificationBell initialUnread={await unreadCount(viewer)} />
               {canModerate ? (
                 <Button asChild variant="ghost" size="icon" aria-label={t("moderation")}>
                   <Link href="/moderation">
