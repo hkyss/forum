@@ -32,6 +32,14 @@ export default tseslint.config(
     }
   },
   {
-    ignores: [".next/**", "node_modules/**", "next-env.d.ts", "e2e/**", "playwright-report/**"]
+    ignores: [
+      ".next/**",
+      ".next-build/**",
+      "node_modules/**",
+      "next-env.d.ts",
+      "e2e/**",
+      "playwright-report/**",
+      "test-results/**"
+    ]
   }
 );
