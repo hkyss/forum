@@ -52,9 +52,7 @@ export function ReplyBox({
       />
 
       <div className="mt-3 flex items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          Упоминание через @имя уведомит участника.
-        </p>
+        <p className="text-xs text-muted-foreground">Упоминание через @имя уведомит участника.</p>
         <Button onClick={submit} disabled={pending || !body.trim()}>
           {pending ? "Публикуем…" : "Опубликовать"}
         </Button>

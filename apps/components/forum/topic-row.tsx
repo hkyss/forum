@@ -6,7 +6,13 @@ import { Badge } from "@/components/ui/card";
 import type { TopicListItem } from "@/lib/forum/queries";
 import { cn } from "@/lib/utils";
 
-export function TopicRow({ topic, showCategory }: { topic: TopicListItem; showCategory?: boolean }) {
+export function TopicRow({
+  topic,
+  showCategory
+}: {
+  topic: TopicListItem;
+  showCategory?: boolean;
+}) {
   const unread = topic.unreadCount ?? 0;
 
   return (
@@ -20,25 +26,24 @@ export function TopicRow({ topic, showCategory }: { topic: TopicListItem; showCa
 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {topic.isPinned ? <Pin className="size-3.5 text-warning" aria-label="Закреплено" /> : null}
-          {topic.isLocked ? <Lock className="size-3.5 text-muted-foreground" aria-label="Закрыто" /> : null}
+          {topic.isPinned ? (
+            <Pin className="size-3.5 text-warning" aria-label="Закреплено" />
+          ) : null}
+          {topic.isLocked ? (
+            <Lock className="size-3.5 text-muted-foreground" aria-label="Закрыто" />
+          ) : null}
           {topic.isSolved ? (
             <CheckCircle2 className="size-4 text-success" aria-label="Решено" />
           ) : null}
 
           <Link
             href={`/t/${topic.slug}`}
-            className={cn(
-              "truncate font-medium hover:text-primary",
-              unread > 0 && "font-semibold"
-            )}
+            className={cn("truncate font-medium hover:text-primary", unread > 0 && "font-semibold")}
           >
             {topic.title}
           </Link>
 
-          {topic.moderationState === "pending" ? (
-            <Badge tone="warning">На проверке</Badge>
-          ) : null}
+          {topic.moderationState === "pending" ? <Badge tone="warning">На проверке</Badge> : null}
           {topic.state === "hidden" ? <Badge tone="danger">Скрыта</Badge> : null}
         </div>
 

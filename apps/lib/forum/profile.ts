@@ -20,7 +20,13 @@ export type Profile = {
   lastSeenAt: Date | null;
   banned: boolean;
   mutedUntil: Date | null;
-  badges: { slug: string; name: string; description: string; icon: string | null; awardedAt: Date }[];
+  badges: {
+    slug: string;
+    name: string;
+    description: string;
+    icon: string | null;
+    awardedAt: Date;
+  }[];
 };
 
 export async function getProfile(username: string): Promise<Profile | null> {

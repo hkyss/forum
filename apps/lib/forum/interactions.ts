@@ -79,7 +79,12 @@ export async function toggleReaction(
 
   if (result.active && target.authorId && target.authorId !== me.id) {
     const settings = await getSettings();
-    await grantReputation(target.authorId, "post.reaction", input.postId, settings.reputationPerReaction);
+    await grantReputation(
+      target.authorId,
+      "post.reaction",
+      input.postId,
+      settings.reputationPerReaction
+    );
     await notifyOne({
       userId: target.authorId,
       actorId: me.id,
@@ -260,7 +265,9 @@ export async function markSolution(
 
   if (!row) return { ok: false, error: "Сообщение не найдено" };
 
-  if (!canMarkSolution(viewer, { authorId: row.topicAuthorId, categoryId: row.categoryId }, row.mode)) {
+  if (
+    !canMarkSolution(viewer, { authorId: row.topicAuthorId, categoryId: row.categoryId }, row.mode)
+  ) {
     return { ok: false, error: "Отметить решение может автор темы или модератор" };
   }
 

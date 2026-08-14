@@ -7,12 +7,7 @@ import { PostActions } from "@/components/forum/post-actions";
 import { PostCard } from "@/components/forum/post-card";
 import { SubscribeButton } from "@/components/forum/subscribe-button";
 import { Alert, Badge, Card } from "@/components/ui/card";
-import {
-  isSubscribed,
-  myBookmarks,
-  myReactions,
-  reactionSummary
-} from "@/lib/forum/interactions";
+import { isSubscribed, myBookmarks, myReactions, reactionSummary } from "@/lib/forum/interactions";
 import { getTopicBySlug, listPosts, POSTS_PER_PAGE } from "@/lib/forum/queries";
 import { toPlainText } from "@/lib/markdown";
 import { canMarkSolution, canReply, getViewer, silenceReason } from "@/lib/permissions";
@@ -152,9 +147,7 @@ export default async function TopicPage({ params, searchParams }: Props) {
       )}
 
       {posts.total > POSTS_PER_PAGE ? (
-        <p className="text-center text-xs text-muted-foreground">
-          Сообщений в теме: {posts.total}
-        </p>
+        <p className="text-center text-xs text-muted-foreground">Сообщений в теме: {posts.total}</p>
       ) : null}
     </div>
   );

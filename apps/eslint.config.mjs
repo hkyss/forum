@@ -16,6 +16,22 @@ export default tseslint.config(
     }
   },
   {
-    ignores: [".next/**", "node_modules/**", "next-env.d.ts"]
+    // Конфиги, воркер и скрипты исполняются в Node, а не в браузере.
+    files: ["*.mjs", "*.ts", "worker/**/*.ts", "scripts/**/*.ts", "lib/**/*.ts"],
+    languageOptions: {
+      globals: {
+        process: "readonly",
+        console: "readonly",
+        setInterval: "readonly",
+        clearInterval: "readonly",
+        setTimeout: "readonly",
+        clearTimeout: "readonly",
+        crypto: "readonly",
+        fetch: "readonly"
+      }
+    }
+  },
+  {
+    ignores: [".next/**", "node_modules/**", "next-env.d.ts", "e2e/**", "playwright-report/**"]
   }
 );

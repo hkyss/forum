@@ -216,10 +216,7 @@ export async function approvePost(
   const now = new Date();
 
   await db.transaction(async (tx) => {
-    await tx
-      .update(post)
-      .set({ moderationState: "approved" })
-      .where(eq(post.id, input.postId));
+    await tx.update(post).set({ moderationState: "approved" }).where(eq(post.id, input.postId));
 
     await tx
       .update(topic)

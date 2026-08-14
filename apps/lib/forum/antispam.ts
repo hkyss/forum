@@ -5,14 +5,17 @@ import { getSettings } from "../settings";
 import type { Viewer } from "../permissions";
 
 export type SpamVerdict =
-  | { allowed: true; needsReview: boolean }
-  | { allowed: false; reason: string };
+  { allowed: true; needsReview: boolean } | { allowed: false; reason: string };
 
 /**
  * Счётчик в скользящем окне. Живёт в Postgres, а не в памяти процесса —
  * иначе перезапуск приложения обнуляет все лимиты (см. ADR 0001).
  */
-export async function consumeRate(key: string, limit: number, windowSeconds: number): Promise<boolean> {
+export async function consumeRate(
+  key: string,
+  limit: number,
+  windowSeconds: number
+): Promise<boolean> {
   const [row] = await db
     .insert(actionRate)
     .values({ key, count: 1, windowStartedAt: new Date() })

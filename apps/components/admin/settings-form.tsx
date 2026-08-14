@@ -26,9 +26,7 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
   function save() {
     startTransition(async () => {
       const result = await updateSettingsAction(draft);
-      toast[result.ok ? "success" : "error"](
-        result.ok ? "Настройки сохранены" : result.error
-      );
+      toast[result.ok ? "success" : "error"](result.ok ? "Настройки сохранены" : result.error);
     });
   }
 
@@ -54,7 +52,9 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
         <Select
           id="defaultLocale"
           value={draft.defaultLocale}
-          onChange={(event) => set("defaultLocale", event.target.value as Settings["defaultLocale"])}
+          onChange={(event) =>
+            set("defaultLocale", event.target.value as Settings["defaultLocale"])
+          }
         >
           <option value="ru">Русский</option>
           <option value="en">English</option>

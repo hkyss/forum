@@ -8,16 +8,7 @@
 import { eq, sql } from "drizzle-orm";
 import { auth } from "../lib/auth";
 import { db, sql as rawSql } from "../lib/db";
-import {
-  badge,
-  category,
-  post,
-  subscription,
-  tag,
-  topic,
-  topicTag,
-  user
-} from "../lib/db/schema";
+import { badge, category, post, subscription, tag, topic, topicTag, user } from "../lib/db/schema";
 import { env } from "../lib/env";
 import { renderMarkdown } from "../lib/markdown";
 import { uniqueTopicSlug } from "../lib/forum/slug";
@@ -351,7 +342,10 @@ async function ensureTopic(seed: SeedTopic, userIds: string[]) {
       .limit(1);
 
     if (tagRow) {
-      await db.insert(topicTag).values({ topicId: topicRow.id, tagId: tagRow.id }).onConflictDoNothing();
+      await db
+        .insert(topicTag)
+        .values({ topicId: topicRow.id, tagId: tagRow.id })
+        .onConflictDoNothing();
       await db
         .update(tag)
         .set({ topicsCount: sql`${tag.topicsCount} + 1` })

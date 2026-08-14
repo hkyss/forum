@@ -88,10 +88,7 @@ export async function createTopic(
       })
       .returning({ id: post.id });
 
-    await tx
-      .update(topic)
-      .set({ lastPostId: postRow.id })
-      .where(eq(topic.id, topicRow.id));
+    await tx.update(topic).set({ lastPostId: postRow.id }).where(eq(topic.id, topicRow.id));
 
     if (input.tagSlugs?.length) {
       await attachTags(tx, topicRow.id, input.tagSlugs.slice(0, settings.maxTagsPerTopic));
@@ -383,10 +380,7 @@ async function attachTags(tx: Tx, topicId: string, slugs: string[]): Promise<voi
   if (!normalized.length) return;
 
   for (const slug of normalized) {
-    await tx
-      .insert(tag)
-      .values({ slug, name: slug })
-      .onConflictDoNothing({ target: tag.slug });
+    await tx.insert(tag).values({ slug, name: slug }).onConflictDoNothing({ target: tag.slug });
   }
 
   const rows = await tx.select({ id: tag.id }).from(tag).where(inArray(tag.slug, normalized));

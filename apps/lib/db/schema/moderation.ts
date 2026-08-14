@@ -83,7 +83,9 @@ export const bannedWord = pgTable(
     /** true — регулярное выражение, false — подстрока без учёта регистра. */
     isRegex: boolean("is_regex").notNull().default(false),
     /** block — отклонить публикацию, flag — опубликовать и отправить на разбор. */
-    action: text("action", { enum: ["block", "flag"] }).notNull().default("flag"),
+    action: text("action", { enum: ["block", "flag"] })
+      .notNull()
+      .default("flag"),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
   },

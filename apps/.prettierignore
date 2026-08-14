@@ -1,0 +1,9 @@
+# Артефакты сборки и сгенерированное — форматировать нечего.
+.next/
+node_modules/
+playwright-report/
+test-results/
+package-lock.json
+
+# Миграции пишет drizzle-kit; их формат — его дело.
+drizzle/

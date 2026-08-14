@@ -53,9 +53,7 @@ async function channelsFor(userId: string, type: NotificationType) {
   const [row] = await db
     .select()
     .from(notificationPreference)
-    .where(
-      and(eq(notificationPreference.userId, userId), eq(notificationPreference.type, type))
-    )
+    .where(and(eq(notificationPreference.userId, userId), eq(notificationPreference.type, type)))
     .limit(1);
 
   return row ?? { ...DEFAULTS[type], userId, type };

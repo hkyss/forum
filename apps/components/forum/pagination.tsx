@@ -21,7 +21,10 @@ export function Pagination({
   const pages = pageNumbers(page, pageCount);
 
   return (
-    <nav className={cn("flex items-center justify-center gap-1 py-4", className)} aria-label="Страницы">
+    <nav
+      className={cn("flex items-center justify-center gap-1 py-4", className)}
+      aria-label="Страницы"
+    >
       {page > 1 ? (
         <Link href={hrefFor(page - 1)} className={itemClass(false)} rel="prev">
           ←

@@ -78,7 +78,10 @@ export default async function NotificationsPage() {
               </div>
 
               {!item.readAt ? (
-                <span className="mt-2 size-2 shrink-0 rounded-full bg-primary" aria-label="Не прочитано" />
+                <span
+                  className="mt-2 size-2 shrink-0 rounded-full bg-primary"
+                  aria-label="Не прочитано"
+                />
               ) : null}
             </Link>
           ))

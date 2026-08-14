@@ -80,9 +80,7 @@ export default async function ModerationPage() {
                   >
                     {item.topicTitle}
                   </Link>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {truncate(item.body, 200)}
-                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">{truncate(item.body, 200)}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {item.authorName ?? "неизвестный"} · <TimeAgo date={item.createdAt} />
                   </p>

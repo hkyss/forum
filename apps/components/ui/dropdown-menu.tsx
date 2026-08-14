@@ -64,6 +64,9 @@ export function DropdownMenuSeparator({
   ...props
 }: ComponentProps<typeof DropdownPrimitive.Separator>) {
   return (
-    <DropdownPrimitive.Separator className={cn("-mx-1 my-1 h-px bg-border", className)} {...props} />
+    <DropdownPrimitive.Separator
+      className={cn("-mx-1 my-1 h-px bg-border", className)}
+      {...props}
+    />
   );
 }

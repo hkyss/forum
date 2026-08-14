@@ -25,10 +25,7 @@ export function Select({ className, ...props }: ComponentProps<"select">) {
 
 export function Label({ className, ...props }: ComponentProps<typeof LabelPrimitive.Root>) {
   return (
-    <LabelPrimitive.Root
-      className={cn("text-sm font-medium leading-none", className)}
-      {...props}
-    />
+    <LabelPrimitive.Root className={cn("text-sm font-medium leading-none", className)} {...props} />
   );
 }
 
@@ -62,10 +59,7 @@ export function Field({
   );
 }
 
-export function Checkbox({
-  className,
-  ...props
-}: ComponentProps<typeof CheckboxPrimitive.Root>) {
+export function Checkbox({ className, ...props }: ComponentProps<typeof CheckboxPrimitive.Root>) {
   return (
     <CheckboxPrimitive.Root
       className={cn(

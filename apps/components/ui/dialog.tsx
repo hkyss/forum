@@ -42,13 +42,8 @@ export function DialogHeader({ className, ...props }: ComponentProps<"div">) {
   return <div className={cn("mb-4 space-y-1 pr-8", className)} {...props} />;
 }
 
-export function DialogTitle({
-  className,
-  ...props
-}: ComponentProps<typeof DialogPrimitive.Title>) {
-  return (
-    <DialogPrimitive.Title className={cn("text-base font-semibold", className)} {...props} />
-  );
+export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
+  return <DialogPrimitive.Title className={cn("text-base font-semibold", className)} {...props} />;
 }
 
 export function DialogDescription({
@@ -64,7 +59,5 @@ export function DialogDescription({
 }
 
 export function DialogFooter({ className, ...props }: ComponentProps<"div">) {
-  return (
-    <div className={cn("mt-5 flex justify-end gap-2", className)} {...props} />
-  );
+  return <div className={cn("mt-5 flex justify-end gap-2", className)} {...props} />;
 }

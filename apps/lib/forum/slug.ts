@@ -23,8 +23,7 @@ export async function uniqueTopicSlug(title: string): Promise<string> {
   const base = slugify(title);
 
   for (let attempt = 0; attempt < 10; attempt += 1) {
-    const candidate =
-      attempt === 0 ? base : `${base}-${Math.random().toString(36).slice(2, 7)}`;
+    const candidate = attempt === 0 ? base : `${base}-${Math.random().toString(36).slice(2, 7)}`;
 
     const [taken] = await db
       .select({ id: topic.id })

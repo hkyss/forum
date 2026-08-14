@@ -13,12 +13,7 @@ import {
   uuid
 } from "drizzle-orm/pg-core";
 import { user } from "./auth";
-import {
-  categoryModeEnum,
-  contentStateEnum,
-  moderationStateEnum,
-  roleEnum
-} from "./enums";
+import { categoryModeEnum, contentStateEnum, moderationStateEnum, roleEnum } from "./enums";
 
 /** Полнотекстовый вектор Postgres. Заполняется самой БД, приложение его не пишет. */
 export const tsvector = customType<{ data: string; driverData: string }>({

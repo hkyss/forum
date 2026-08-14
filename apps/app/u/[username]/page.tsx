@@ -148,9 +148,7 @@ export default async function ProfilePage({ params }: Props) {
                 >
                   {item.topicTitle}
                 </Link>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {truncate(item.excerpt, 160)}
-                </p>
+                <p className="mt-1 text-sm text-muted-foreground">{truncate(item.excerpt, 160)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   <TimeAgo date={item.createdAt} />
                 </p>

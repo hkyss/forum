@@ -146,10 +146,7 @@ function visibleContentCondition(viewer: Viewer, table: typeof topic | typeof po
 
   if (!viewer.user) return published;
 
-  return or(
-    published,
-    and(eq(table.authorId, viewer.user.id), ne(table.state, "deleted"))
-  ) as SQL;
+  return or(published, and(eq(table.authorId, viewer.user.id), ne(table.state, "deleted"))) as SQL;
 }
 
 export type TopicListItem = {
@@ -266,10 +263,7 @@ export async function listTopics(
     .leftJoin(authorTable, eq(authorTable.id, topic.authorId))
     .leftJoin(
       topicReadState,
-      and(
-        eq(topicReadState.topicId, topic.id),
-        eq(topicReadState.userId, viewer.user?.id ?? "")
-      )
+      and(eq(topicReadState.topicId, topic.id), eq(topicReadState.userId, viewer.user?.id ?? ""))
     )
     .where(where)
     .orderBy(...order)
@@ -324,9 +318,7 @@ export async function listTopics(
     },
     lastPoster: { username: null, name: null, image: null },
     tags: tagsByTopic.get(row.id) ?? [],
-    unreadCount: viewer.user
-      ? Math.max(0, row.postsCount - (row.lastReadPosition ?? 0))
-      : null
+    unreadCount: viewer.user ? Math.max(0, row.postsCount - (row.lastReadPosition ?? 0)) : null
   }));
 
   const filtered = options.onlyUnread ? items.filter((item) => (item.unreadCount ?? 0) > 0) : items;

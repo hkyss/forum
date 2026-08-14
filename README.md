@@ -1,34 +1,131 @@
-# forum
+# Форум
 
-Local development runs through [`devctl`](https://github.com/hkyss/devctl) + Docker Compose.
+Self-hosted движок форума: одна установка обслуживает одно сообщество. Категории
+с тегами, темы с линейной лентой сообщений, модерация, репутация, поиск с русской
+морфологией — и всё это на одном Postgres, без Redis и внешнего поискового движка.
 
-## Quick Start
+Локальная разработка идёт через [`devctl`](https://github.com/hkyss/devctl) поверх
+[skeleton](https://github.com/hkyss/skeleton) (пресет `next`). Продакшен-поставка
+лежит отдельно в [`deploy/`](deploy/).
+
+## Что внутри
+
+**Обсуждения.** Категории глубиной до двух уровней плюс сквозные теги. Тема —
+хронологическая лента сообщений с постоянными ссылками на каждое; ответ на
+конкретное сообщение существует как цитата, а не как узел дерева
+([почему](docs/adr/0002-categories-and-tags-not-a-forum-tree.md)). Категорию можно
+перевести в режим вопрос-ответ, тогда у темы появляется отмеченное решение.
+
+**Тексты.** Markdown с тулбаром и предпросмотром, который рендерится тем же
+конвейером, что и опубликованный пост. Подсветка кода, таблицы, цитаты,
+упоминания `@имя`. HTML всегда санитизируется на сервере — это единственное место,
+где пользовательский текст превращается в разметку.
+
+**Люди.** Вход по паре почта-пароль с подтверждением адреса, сбросом пароля и
+двухфакторным подтверждением по TOTP. Внешних провайдеров нет намеренно: форум
+обязан работать без единого стороннего ключа. Роли — гость, участник, модератор,
+админ — плюс минимальные роли на каждой категории отдельно для чтения, создания
+тем и ответов ([почему так, а не ACL](docs/adr/0003-roles-with-per-category-rights.md)).
+
+**Модерация.** Жалобы с очередью разбора, премодерация первых сообщений новичков,
+стоп-слова, лимиты частоты, санкции (предупреждение, мут, бан), закрепление,
+закрытие и перенос тем. Каждое действие модератора пишет аудит-запись в той же
+транзакции, что и само изменение.
+
+**Внимание.** Подписки на темы и категории, закладки, счётчик непрочитанного,
+уведомления в интерфейсе живым потоком, письма на важное, дайджест и Web Push.
+Эмодзи-реакции без даунвотов, репутация и бейджи.
+
+**Поиск.** Полнотекстовый Postgres с русским словарём и устойчивостью к опечаткам
+через триграммы. Отдельный поисковый движок не нужен.
+
+**Интерфейс.** Tailwind и Radix, светлая и тёмная темы, мобильная вёрстка,
+русский и английский языки — язык выбирается в профиле, а не префиксом в адресе,
+чтобы у темы был один канонический URL.
+
+## Запуск локально
+
+Нужны Docker с Compose v2 и установленный `devctl`. Node на хост ставить не надо —
+всё живёт в контейнерах.
 
 ```bash
-cp .env.example .env
-devctl make setup   # install dependencies
-devctl up           # boot the stack
+devctl make setup     # .env и зависимости
+devctl up             # поднять стек
+devctl exec -T --service app -- sh -lc 'cd /workspace/apps && npm run db:migrate && npm run db:seed'
 ```
+
+Открыть [http://forum.localhost](http://forum.localhost). Рядом поднимаются
+Mailpit (`http://mail.forum.localhost`) — там видны все письма — и консоль MinIO
+(`http://s3.forum.localhost`).
+
+Сид заводит администратора из `FORUM_ADMIN_EMAIL` / `FORUM_ADMIN_PASSWORD`
+(по умолчанию `admin@example.com` / `changeme`), трёх участников, дерево категорий
+с закрытым разделом и несколько живых обсуждений.
+
+Фоновый воркер — письма, рассылка уведомлений, push, обслуживание:
+
+```bash
+devctl make queue
+```
+
+## Проверка
+
+```bash
+devctl make verify    # smoke + линт + формат + типы + тесты
+devctl make qa        # то же плюс аудит зависимостей
+```
+
+Юнит-тесты покрывают санитизацию Markdown и правила доступа; интеграционные бьют
+по настоящему Postgres — нумерацию сообщений при одновременных ответах, счётчики и
+видимость закрытых категорий. Сквозные сценарии на Playwright лежат в `apps/e2e`
+и гоняются против поднятого стека:
+
+```bash
+devctl exec -T --service app -- sh -lc 'cd /workspace/apps && npm run e2e'
+```
+
+## Развёртывание
+
+См. [`deploy/README.md`](deploy/README.md). Коротко:
+
+```bash
+cp deploy/.env.prod.example deploy/.env
+$EDITOR deploy/.env
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
+```
+
+Приложение дожидается базы, накатывает миграции и стартует. Обратный прокси с TLS —
+снаружи. Бэкапы: `./deploy/backup.sh`, восстановление: `./deploy/restore.sh`.
+
+## Устройство
 
 ```text
-http://forum.localhost
+apps/
+  app/            маршруты Next.js: страницы, серверные действия, API
+  components/     UI-примитивы и компоненты форума
+  lib/
+    db/schema/    таблицы Drizzle, сгруппированные по областям домена
+    auth/         конфигурация Better Auth, сессии, имена участников
+    forum/        чтение, запись, взаимодействия, поиск, антиспам
+    moderation/   действия модератора и аудит
+    notifications/рассылка и очередь уведомлений
+    markdown/     единственный путь из текста в HTML
+    permissions.ts  все решения о доступе
+  worker/         фоновый процесс на pg-boss
+  drizzle/        миграции
+deploy/           продакшен: образ, compose, бэкапы
+docs/adr/         решения, которые дорого разворачивать назад
+CONTEXT.md        глоссарий: как в этом проекте называются вещи
 ```
 
-## Commands
+`CONTEXT.md` стоит прочитать первым: он фиксирует, что «бан» накладывает
+модератор, а «игнор» — сам участник, и что слово «тег» занято темами, поэтому
+`@имя` — это упоминание.
 
-Lifecycle is owned by `devctl`; the Makefile keeps project-specific commands:
+## Границы
 
-```text
-devctl up | down | restart | status | logs | exec | open
-
-devctl make help              Full command surface
-devctl make setup             Create .env, install dependencies
-devctl make verify            smoke + lint + format check + typecheck + test
-devctl make skeleton.update   Pull skeleton improvements into this project (to=<tag>)
-devctl make qa                verify + audits
-devctl make fix               Apply automatic formatting
-```
-
-## Docs
-
-- [docs/README.md](docs/README.md)
+- Один инстанс приложения. Горизонтальное масштабирование потребует вернуть Redis:
+  раздача событий идёт через `LISTEN`/`NOTIFY` ([ADR 0001](docs/adr/0001-postgres-as-the-only-datastore.md)).
+- Мультитенантности нет: одна установка — одно сообщество.
+- Скелетоновые файлы (`.docker/**`, `Makefile`, `scripts/**`, `.github/**`) не
+  трогаются, чтобы `devctl make skeleton.update` продолжал работать.

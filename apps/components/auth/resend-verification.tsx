@@ -22,12 +22,7 @@ export function ResendVerification({ email }: { email: string }) {
   }
 
   return (
-    <Button
-      variant="outline"
-      className="mt-4"
-      onClick={resend}
-      disabled={pending || cooldown > 0}
-    >
+    <Button variant="outline" className="mt-4" onClick={resend} disabled={pending || cooldown > 0}>
       {cooldown > 0 ? `Отправить ещё раз (${cooldown})` : "Отправить письмо ещё раз"}
     </Button>
   );

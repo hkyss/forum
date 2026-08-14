@@ -39,7 +39,12 @@ export function SubscribeButton({
   }
 
   return (
-    <Button variant={active ? "secondary" : "outline"} size="sm" onClick={toggle} disabled={pending}>
+    <Button
+      variant={active ? "secondary" : "outline"}
+      size="sm"
+      onClick={toggle}
+      disabled={pending}
+    >
       {active ? <Bell /> : <BellOff />}
       {active ? "Слежу" : "Следить"}
     </Button>

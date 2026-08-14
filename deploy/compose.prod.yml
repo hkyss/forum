@@ -1,0 +1,100 @@
+# Продакшен-стек форума: приложение, фоновый воркер и Postgres.
+#
+#   cp deploy/.env.prod.example deploy/.env
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
+#
+# Обратный прокси и TLS — снаружи: почти у всех уже есть свой, а навязанный
+# внутри стека мешает больше, чем помогает.
+
+name: forum
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: forum:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-forum}:${DB_PASSWORD:?задайте DB_PASSWORD}@postgres:5432/${DB_NAME:-forum}
+      APP_URL: ${APP_URL:?задайте APP_URL}
+      BETTER_AUTH_URL: ${APP_URL}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?сгенерируйте: openssl rand -base64 32}
+      MAIL_HOST: ${MAIL_HOST:-localhost}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SECURE: ${MAIL_SECURE:-false}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-forum@example.com}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Форум}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_LOCAL_PATH: /app/storage/uploads
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:forum@example.com}
+      FORUM_ADMIN_EMAIL: ${FORUM_ADMIN_EMAIL:-}
+      FORUM_ADMIN_PASSWORD: ${FORUM_ADMIN_PASSWORD:-}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-3000}:3000"
+    volumes:
+      - storage:/app/storage
+
+  worker:
+    image: forum:latest
+    command: ["worker"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-forum}:${DB_PASSWORD:?задайте DB_PASSWORD}@postgres:5432/${DB_NAME:-forum}
+      APP_URL: ${APP_URL:?задайте APP_URL}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?сгенерируйте: openssl rand -base64 32}
+      MAIL_HOST: ${MAIL_HOST:-localhost}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SECURE: ${MAIL_SECURE:-false}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-forum@example.com}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Форум}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_LOCAL_PATH: /app/storage/uploads
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:forum@example.com}
+    volumes:
+      - storage:/app/storage
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-forum}
+      POSTGRES_USER: ${DB_USER:-forum}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?задайте DB_PASSWORD}
+      # Русский полнотекстовый поиск требует соответствующей локали.
+      LANG: ru_RU.utf8
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=ru-RU --encoding=UTF8"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-forum} -d ${DB_NAME:-forum}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./backup:/backup
+
+volumes:
+  postgres:
+  storage:

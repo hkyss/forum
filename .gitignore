@@ -84,3 +84,7 @@ tmp/
 temp/
 .cache/
 __pycache__/
+
+# Продакшен-окружение и резервные копии
+deploy/.env
+deploy/backup/
