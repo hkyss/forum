@@ -1,7 +1,8 @@
-import { relations, sql, type AnyPgColumn } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   customType,
+  type AnyPgColumn,
   index,
   integer,
   pgTable,
