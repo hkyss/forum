@@ -3,11 +3,19 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pagination } from "@/components/forum/pagination";
+import { PostActions } from "@/components/forum/post-actions";
 import { PostCard } from "@/components/forum/post-card";
+import { SubscribeButton } from "@/components/forum/subscribe-button";
 import { Alert, Badge, Card } from "@/components/ui/card";
+import {
+  isSubscribed,
+  myBookmarks,
+  myReactions,
+  reactionSummary
+} from "@/lib/forum/interactions";
 import { getTopicBySlug, listPosts, POSTS_PER_PAGE } from "@/lib/forum/queries";
 import { toPlainText } from "@/lib/markdown";
-import { canReply, getViewer, silenceReason } from "@/lib/permissions";
+import { canMarkSolution, canReply, getViewer, silenceReason } from "@/lib/permissions";
 import { registerTopicView } from "@/lib/forum/reading";
 import { ReplyBox } from "@/components/forum/reply-box";
 
@@ -44,6 +52,20 @@ export default async function TopicPage({ params, searchParams }: Props) {
   const page = Math.max(1, Number(pageParam ?? 1) || 1);
   const posts = await listPosts(viewer, topic.id, page);
 
+  const postIds = posts.items.map((item) => item.id);
+  const [reactions, mine, bookmarked, subscribed] = await Promise.all([
+    reactionSummary(postIds),
+    myReactions(viewer, postIds),
+    myBookmarks(viewer, postIds),
+    isSubscribed(viewer, topic.id)
+  ]);
+
+  const maySolve = canMarkSolution(
+    viewer,
+    { authorId: topic.authorId, categoryId: topic.categoryId },
+    topic.category.mode
+  );
+
   // Счётчик просмотров и отметка прочитанного — побочные эффекты чтения,
   // поэтому они не влияют на то, что отрисуется.
   await registerTopicView(viewer, topic.id, posts.items.at(-1)?.position ?? 0);
@@ -64,10 +86,16 @@ export default async function TopicPage({ params, searchParams }: Props) {
           </Link>
         </nav>
 
-        <h1 className="mt-1 flex flex-wrap items-center gap-2 text-xl font-semibold">
-          {topic.isLocked ? <Lock className="size-4 text-muted-foreground" /> : null}
-          {topic.title}
-        </h1>
+        <div className="mt-1 flex flex-wrap items-start justify-between gap-3">
+          <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold">
+            {topic.isLocked ? <Lock className="size-4 text-muted-foreground" /> : null}
+            {topic.title}
+          </h1>
+
+          {viewer.user ? (
+            <SubscribeButton topicId={topic.id} topicSlug={topic.slug} subscribed={subscribed} />
+          ) : null}
+        </div>
 
         {topic.tags.length ? (
           <div className="mt-2 flex flex-wrap gap-1">
@@ -87,6 +115,20 @@ export default async function TopicPage({ params, searchParams }: Props) {
             post={post}
             topicSlug={topic.slug}
             isSolution={post.id === topic.solutionPostId}
+            actions={
+              post.state === "visible" ? (
+                <PostActions
+                  postId={post.id}
+                  topicSlug={topic.slug}
+                  counts={reactions.get(post.id) ?? []}
+                  mine={[...(mine.get(post.id) ?? [])]}
+                  bookmarked={bookmarked.has(post.id)}
+                  canReply={mayReply}
+                  canMarkSolution={maySolve && post.position > 1}
+                  isSolution={post.id === topic.solutionPostId}
+                />
+              ) : null
+            }
           />
         ))}
       </div>
