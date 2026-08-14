@@ -1,9 +1,11 @@
-import { Mail, Search, Shield } from "lucide-react";
+import { Search, Shield } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { MessagesLink } from "@/components/messages/messages-link";
 import { NotificationBell } from "@/components/notification-bell";
 import { Button } from "@/components/ui/button";
 import { UserMenu } from "@/components/user-menu";
+import { unreadConversations } from "@/lib/messaging/queries";
 import { unreadCount } from "@/lib/notifications/queries";
 import { getViewer } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
@@ -58,11 +60,7 @@ export async function SiteHeader() {
 
           {viewer.user ? (
             <>
-              <Button asChild variant="ghost" size="icon" aria-label={t("messages")}>
-                <Link href="/messages">
-                  <Mail />
-                </Link>
-              </Button>
+              <MessagesLink unread={await unreadConversations(viewer)} label={t("messages")} />
               <NotificationBell initialUnread={await unreadCount(viewer)} />
               {canModerate ? (
                 <Button asChild variant="ghost" size="icon" aria-label={t("moderation")}>

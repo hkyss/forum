@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TimeAgo } from "@/components/forum/time-ago";
+import { ProfileActions } from "@/components/messages/profile-actions";
 import { Avatar } from "@/components/ui/avatar";
+import { ignoredBy } from "@/lib/messaging/queries";
 import { Alert, Badge, Card, EmptyState } from "@/components/ui/card";
 import { getProfile, recentActivity } from "@/lib/forum/profile";
 import { getViewer } from "@/lib/permissions";
@@ -37,6 +39,7 @@ export default async function ProfilePage({ params }: Props) {
 
   const activity = await recentActivity(viewer, profile.id);
   const isSelf = viewer.user?.id === profile.id;
+  const ignoring = viewer.user ? await ignoredBy(viewer.user.id) : new Set<string>();
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -86,6 +89,12 @@ export default async function ProfilePage({ params }: Props) {
             >
               Настройки
             </Link>
+          ) : viewer.user ? (
+            <ProfileActions
+              username={profile.username}
+              ignored={ignoring.has(profile.id)}
+              canIgnore={profile.role !== "admin" && profile.role !== "moderator"}
+            />
           ) : null}
         </div>
 

@@ -197,12 +197,21 @@ function extensionOf(name: string, mimeType: string): string {
   return mimeType.split("/")[1]?.replace(/[^a-z0-9]/g, "") || "bin";
 }
 
-/** Имя показывается человеку и попадает в заголовок ответа — чистим его. */
+/**
+ * Имя показывается человеку и попадает в заголовок ответа, поэтому из него
+ * вычищаются управляющие символы, кавычки и слэши: перевод строки в имени файла
+ * позволил бы подделать заголовок ответа.
+ */
 function safeName(name: string): string {
-  return (
-    name
-      .replace(/[\u0000-\u001f\u007f"\\]/g, "")
-      .slice(0, 120)
-      .trim() || "файл"
-  );
+  const cleaned = [...name]
+    .filter((char) => {
+      const code = char.codePointAt(0) ?? 0;
+      if (code < 0x20 || code === 0x7f) return false;
+      return char !== '"' && char !== "\\";
+    })
+    .join("")
+    .slice(0, 120)
+    .trim();
+
+  return cleaned || "файл";
 }

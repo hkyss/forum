@@ -42,7 +42,16 @@ export function buildKey(kind: "avatar" | "attachment", extension: string): stri
   const now = new Date();
   const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
   const name = crypto.randomUUID().replace(/-/g, "");
-  const suffix = extension.replace(/^\.+/, "").toLowerCase() || "bin";
+
+  // Расширение приходит из имени файла, то есть от постороннего. Оставляем
+  // только буквы и цифры: иначе «.../etc/passwd» вписал бы в ключ лишние
+  // сегменты пути, и ключ перестал бы быть тем, чем притворяется.
+  const suffix =
+    extension
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "")
+      .slice(0, 8) || "bin";
+
   return `${kind}/${month}/${name}.${suffix}`;
 }
 
