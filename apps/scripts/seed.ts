@@ -10,8 +10,9 @@ import { auth } from "../lib/auth";
 import { db, sql as rawSql } from "../lib/db";
 import { badge, category, post, subscription, tag, topic, topicTag, user } from "../lib/db/schema";
 import { env } from "../lib/env";
-import { renderMarkdown } from "../lib/markdown";
-import { uniqueTopicSlug } from "../lib/forum/slug";
+import { firstImageOf, renderMarkdown } from "../lib/markdown";
+import { tagSlug, uniqueTopicSlug } from "../lib/forum/slug";
+import { storage, urlFor } from "../lib/storage";
 
 type SeedUser = {
   email: string;
@@ -95,12 +96,37 @@ async function ensureUser(person: SeedUser): Promise<string> {
   return created.id;
 }
 
+/**
+ * Обложки для галерейного раздела. Генерируются, а не скачиваются: сид обязан
+ * работать без сети, а слой хранилища заодно проверяется на настоящем файле.
+ * Ключ детерминированный, поэтому повторный запуск перезаписывает то же место.
+ */
+async function ensureCoverImage(name: string, rgb: [number, number, number]): Promise<string> {
+  const sharp = (await import("sharp")).default;
+
+  const body = await sharp({
+    create: {
+      width: 800,
+      height: 600,
+      channels: 3,
+      background: { r: rgb[0], g: rgb[1], b: rgb[2] }
+    }
+  })
+    .png()
+    .toBuffer();
+
+  const key = `attachment/seed/${name}.png`;
+  await storage().put(key, body, "image/png");
+  return urlFor(key);
+}
+
 type SeedCategory = {
   slug: string;
   name: string;
   description: string;
   color: string;
   mode?: "discussion" | "qa";
+  view?: "list" | "gallery";
   minRoleRead?: "guest" | "member" | "moderator" | "admin";
   minRoleCreateTopic?: "guest" | "member" | "moderator" | "admin";
   children?: SeedCategory[];
@@ -142,6 +168,14 @@ const CATEGORIES: SeedCategory[] = [
     mode: "qa"
   },
   {
+    slug: "identify",
+    name: "Определите по фото",
+    description: "Показываете снимок — сообщество отвечает. Галерея и вопрос-ответ сразу.",
+    color: "#a855f7",
+    mode: "qa",
+    view: "gallery"
+  },
+  {
     slug: "staff",
     name: "Модераторская",
     description: "Закрытый раздел для команды форума.",
@@ -171,6 +205,7 @@ async function ensureCategory(node: SeedCategory, parentId: string | null, posit
           color: node.color,
           position,
           mode: node.mode ?? "discussion",
+          view: node.view ?? "list",
           minRoleRead: node.minRoleRead ?? "guest",
           minRoleCreateTopic: node.minRoleCreateTopic ?? "member",
           minRoleReply: node.minRoleRead ?? "member"
@@ -303,6 +338,9 @@ async function ensureTopic(seed: SeedTopic, userIds: string[]) {
       title: seed.title,
       slug,
       postsCount,
+      // Сид пишет темы напрямую, минуя createTopic, поэтому обложку
+      // приходится вычислять здесь тем же способом.
+      coverUrl: firstImageOf(seed.body),
       lastPosterId: userIds[seed.replies.at(-1)?.authorIndex ?? seed.authorIndex]
     })
     .returning({ id: topic.id });
@@ -329,7 +367,7 @@ async function ensureTopic(seed: SeedTopic, userIds: string[]) {
   }
 
   for (const label of seed.tags ?? []) {
-    const slugified = label.toLowerCase().replace(/\s+/g, "-");
+    const slugified = tagSlug(label);
     await db
       .insert(tag)
       .values({ slug: slugified, name: label })
@@ -407,6 +445,42 @@ async function main() {
 
   console.log("Сид: обсуждения…");
   for (const seed of TOPICS) {
+    await ensureTopic(seed, userIds);
+  }
+
+  console.log("Сид: галерейный раздел…");
+  const covers = await Promise.all([
+    ensureCoverImage("identify-1", [124, 152, 196]),
+    ensureCoverImage("identify-2", [176, 141, 108]),
+    ensureCoverImage("identify-3", [122, 168, 132])
+  ]);
+
+  const galleryTopics: SeedTopic[] = [
+    {
+      categorySlug: "identify",
+      title: "Что за деталь от старого станка?",
+      authorIndex: 2,
+      tags: ["железо"],
+      body: `Нашёл в гараже, никто не опознал.\n\n![Деталь](${covers[0]})\n\nЛатунь, резьба дюймовая.`,
+      replies: [{ authorIndex: 3, body: "Похоже на масляную маслёнку от токарного." }]
+    },
+    {
+      categorySlug: "identify",
+      title: "Опознайте растение с балкона",
+      authorIndex: 3,
+      body: `Досталось с квартирой, поливаю наугад.\n\n![Растение](${covers[2]})`,
+      replies: [{ authorIndex: 2, body: "Замиокулькас. Поливать реже, чем кажется." }]
+    },
+    {
+      categorySlug: "identify",
+      title: "Чей это шрифт на вывеске?",
+      authorIndex: 0,
+      body: `Вывеска семидесятых, хочу повторить.\n\n![Вывеска](${covers[1]})`,
+      replies: []
+    }
+  ];
+
+  for (const seed of galleryTopics) {
     await ensureTopic(seed, userIds);
   }
 

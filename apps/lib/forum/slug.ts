@@ -16,6 +16,33 @@ export function slugify(value: string, maxLength = 60): string {
 }
 
 /**
+ * Слаг тега алфавит не меняет: форум русскоязычный, и «знакомство» в адресе
+ * читается лучше, чем «znakomstvo». Транслитерация остаётся у тем и имён
+ * участников — их ссылки чаще уезжают в чужие системы.
+ */
+export function tagSlug(value: string, maxLength = 40): string {
+  const base = value
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+
+  return [...base].slice(0, maxLength).join("").replace(/-+$/g, "");
+}
+
+/**
+ * Сегмент адреса приходит в процентной кодировке — «знакомство» превращается
+ * в «%D0%B7…», и без раскодирования такой слаг не найдётся в базе.
+ */
+export function decodeSlugParam(value: string): string {
+  try {
+    return decodeURIComponent(value).normalize("NFC");
+  } catch {
+    return value;
+  }
+}
+
+/**
  * Слаг темы уникален глобально: так постоянная ссылка переживает перенос темы
  * в другую категорию, что модератор делает регулярно.
  */

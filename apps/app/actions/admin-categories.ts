@@ -26,6 +26,7 @@ const categorySchema = z.object({
     .optional(),
   parentId: z.string().uuid().nullable().optional(),
   mode: z.enum(["discussion", "qa"]).optional(),
+  view: z.enum(["list", "gallery"]).optional(),
   minRoleRead: z.enum(ROLES).optional(),
   minRoleCreateTopic: z.enum(ROLES).optional(),
   minRoleReply: z.enum(ROLES).optional(),

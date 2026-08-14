@@ -24,6 +24,7 @@ export type CategorySummary = {
   color: string | null;
   icon: string | null;
   mode: "discussion" | "qa";
+  view: "list" | "gallery";
   isArchived: boolean;
   minRoleRead: Role;
   minRoleCreateTopic: Role;
@@ -54,6 +55,7 @@ export async function listCategories(viewer: Viewer): Promise<CategorySummary[]>
     color: row.color,
     icon: row.icon,
     mode: row.mode,
+    view: row.view,
     isArchived: row.isArchived,
     minRoleRead: row.minRoleRead,
     minRoleCreateTopic: row.minRoleCreateTopic,
@@ -104,6 +106,7 @@ export async function getCategoryBySlug(
     color: row.color,
     icon: row.icon,
     mode: row.mode,
+    view: row.view,
     isArchived: row.isArchived,
     minRoleRead: row.minRoleRead,
     minRoleCreateTopic: row.minRoleCreateTopic,
@@ -120,6 +123,7 @@ export async function getCategoryBySlug(
       color: child.color,
       icon: child.icon,
       mode: child.mode,
+      view: child.view,
       isArchived: child.isArchived,
       minRoleRead: child.minRoleRead,
       minRoleCreateTopic: child.minRoleCreateTopic,
@@ -162,6 +166,8 @@ export type TopicListItem = {
   viewsCount: number;
   createdAt: Date;
   lastPostAt: Date;
+  /** Обложка для галерейного вида. */
+  coverUrl: string | null;
   category: { id: string; slug: string; name: string; color: string | null };
   author: { id: string | null; username: string | null; name: string | null; image: string | null };
   lastPoster: { username: string | null; name: string | null; image: string | null };
@@ -248,6 +254,7 @@ export async function listTopics(
       viewsCount: topic.viewsCount,
       createdAt: topic.createdAt,
       lastPostAt: topic.lastPostAt,
+      coverUrl: topic.coverUrl,
       categoryId: category.id,
       categorySlug: category.slug,
       categoryName: category.name,
@@ -304,6 +311,7 @@ export async function listTopics(
     viewsCount: row.viewsCount,
     createdAt: row.createdAt,
     lastPostAt: row.lastPostAt,
+    coverUrl: row.coverUrl,
     category: {
       id: row.categoryId,
       slug: row.categorySlug,
@@ -409,6 +417,7 @@ async function getCategoryById(viewer: Viewer, id: string): Promise<CategorySumm
     color: row.color,
     icon: row.icon,
     mode: row.mode,
+    view: row.view,
     isArchived: row.isArchived,
     minRoleRead: row.minRoleRead,
     minRoleCreateTopic: row.minRoleCreateTopic,
@@ -514,6 +523,23 @@ export async function listPosts(
     page,
     pageCount: Math.max(1, Math.ceil(total / perPage))
   };
+}
+
+/** Тег по слагу: страница тега берёт отсюда написание, которое видит участник. */
+export async function getTagBySlug(slug: string) {
+  const [row] = await db
+    .select({
+      slug: tag.slug,
+      name: tag.name,
+      color: tag.color,
+      description: tag.description,
+      topicsCount: tag.topicsCount
+    })
+    .from(tag)
+    .where(eq(tag.slug, slug))
+    .limit(1);
+
+  return row ?? null;
 }
 
 /** Все теги с числом тем — для страницы тегов и подсказок в редакторе. */

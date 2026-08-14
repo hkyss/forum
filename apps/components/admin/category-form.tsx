@@ -13,6 +13,7 @@ export type CategoryDraft = {
   color: string;
   parentId: string | null;
   mode: "discussion" | "qa";
+  view: "list" | "gallery";
   minRoleRead: Role;
   minRoleCreateTopic: Role;
   minRoleReply: Role;
@@ -26,6 +27,7 @@ export const EMPTY_DRAFT: CategoryDraft = {
   color: "#2563eb",
   parentId: null,
   mode: "discussion",
+  view: "list",
   minRoleRead: "guest",
   minRoleCreateTopic: "member",
   minRoleReply: "member",
@@ -170,6 +172,25 @@ export function CategoryForm({
         >
           <option value="discussion">Обсуждение</option>
           <option value="qa">Вопрос-ответ</option>
+        </Select>
+      </Field>
+
+      <Field
+        label="Вид"
+        htmlFor="view"
+        hint={
+          draft.view === "gallery"
+            ? "Темы показываются плитками с обложкой — первой картинкой первого сообщения"
+            : "Темы показываются списком"
+        }
+      >
+        <Select
+          id="view"
+          value={draft.view}
+          onChange={(event) => set("view", event.target.value as CategoryDraft["view"])}
+        >
+          <option value="list">Список</option>
+          <option value="gallery">Галерея</option>
         </Select>
       </Field>
 

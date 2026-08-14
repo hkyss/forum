@@ -8,6 +8,20 @@
       "when": 1786732376812,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1786740334409,
+      "tag": "0001_category_view",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1786740647900,
+      "tag": "0002_backfill_topic_covers",
+      "breakpoints": true
     }
   ]
 }

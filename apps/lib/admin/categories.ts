@@ -15,6 +15,7 @@ export type AdminCategory = {
   color: string | null;
   position: number;
   mode: "discussion" | "qa";
+  view: "list" | "gallery";
   minRoleRead: Role;
   minRoleCreateTopic: Role;
   minRoleReply: Role;
@@ -32,6 +33,7 @@ export type CategoryInput = {
   color?: string;
   parentId?: string | null;
   mode?: "discussion" | "qa";
+  view?: "list" | "gallery";
   minRoleRead?: Role;
   minRoleCreateTopic?: Role;
   minRoleReply?: Role;
@@ -70,6 +72,7 @@ export async function adminListCategories(): Promise<AdminCategory[]> {
       color: row.color,
       position: row.position,
       mode: row.mode,
+      view: row.view,
       minRoleRead: row.minRoleRead,
       minRoleCreateTopic: row.minRoleCreateTopic,
       minRoleReply: row.minRoleReply,
@@ -210,6 +213,7 @@ export async function createCategory(
         color: input.color || null,
         position: (last?.position ?? -1) + 1,
         mode: input.mode ?? "discussion",
+        view: input.view ?? "list",
         ...roles
       })
       .returning({ id: category.id });
@@ -270,6 +274,7 @@ export async function updateCategory(
         color: input.color || null,
         parentId: nextParent,
         mode: input.mode ?? existing.mode,
+        view: input.view ?? existing.view,
         isArchived: input.isArchived ?? existing.isArchived,
         ...roles,
         updatedAt: new Date()

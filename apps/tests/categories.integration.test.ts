@@ -11,6 +11,7 @@ import {
   adminListCategories,
   createCategory,
   deleteCategory,
+  getAdminCategory,
   moveCategory,
   setCategoryModerators,
   updateCategory
@@ -286,5 +287,82 @@ describe("порядок", () => {
       .map((item) => item.slug);
 
     expect(after).not.toEqual(before);
+  });
+});
+
+describe("вид категории", () => {
+  it("по умолчанию список", async () => {
+    const created = await createCategory(admin(), { name: "По умолчанию", slug: `${RUN}-default` });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    createdCategoryIds.push(created.value.id);
+
+    const item = await getAdminCategory(created.value.id);
+    expect(item?.view).toBe("list");
+  });
+
+  it("не зависит от режима: галерея и вопрос-ответ уживаются", async () => {
+    const created = await createCategory(admin(), {
+      name: "Определите по фото",
+      slug: `${RUN}-gallery`,
+      mode: "qa",
+      view: "gallery"
+    });
+
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    createdCategoryIds.push(created.value.id);
+
+    const item = await getAdminCategory(created.value.id);
+    expect(item?.view).toBe("gallery");
+    expect(item?.mode).toBe("qa");
+  });
+
+  it("переключается правкой и не трогает режим", async () => {
+    const target = createdCategoryIds[createdCategoryIds.length - 1];
+
+    const updated = await updateCategory(admin(), target, {
+      name: "Определите по фото",
+      view: "list"
+    });
+    expect(updated.ok).toBe(true);
+
+    const item = await getAdminCategory(target);
+    expect(item?.view).toBe("list");
+    expect(item?.mode).toBe("qa");
+  });
+});
+
+describe("обложка темы", () => {
+  it("берётся из первой картинки первого сообщения", async () => {
+    const created = await createTopic(viewerFor("member", "member"), {
+      categorySlug: `${RUN}-root`,
+      title: "Тема с картинкой",
+      body: "Смотрите.\n\n![снимок](/files/attachment/2026-08/probe.png)"
+    });
+
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const [row] = await db.select().from(topic).where(eq(topic.slug, created.value.slug));
+    createdTopicIds.push(row.id);
+
+    expect(row.coverUrl).toBe("/files/attachment/2026-08/probe.png");
+  });
+
+  it("у темы без картинок пуста", async () => {
+    const created = await createTopic(viewerFor("member", "member"), {
+      categorySlug: `${RUN}-root`,
+      title: "Тема без картинок",
+      body: "Только текст."
+    });
+
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const [row] = await db.select().from(topic).where(eq(topic.slug, created.value.slug));
+    createdTopicIds.push(row.id);
+
+    expect(row.coverUrl).toBeNull();
   });
 });

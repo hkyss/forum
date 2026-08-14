@@ -10,13 +10,13 @@ import {
   topicTag,
   user
 } from "../db/schema";
-import { renderMarkdown } from "../markdown";
+import { firstImageOf, renderMarkdown } from "../markdown";
 import { canCreateTopic, canEditPost, canReply, type Viewer } from "../permissions";
 import { enqueue, QUEUE } from "../queue";
 import { getSettings } from "../settings";
 import { screenContent } from "./antispam";
 import { attachPoll, validatePoll, type PollDraft } from "./polls";
-import { slugify, uniqueTopicSlug } from "./slug";
+import { tagSlug, uniqueTopicSlug } from "./slug";
 
 export type WriteResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -80,7 +80,8 @@ export async function createTopic(
         slug,
         moderationState: state,
         postsCount: 1,
-        lastPosterId: author.id
+        lastPosterId: author.id,
+        coverUrl: firstImageOf(input.body)
       })
       .returning({ id: topic.id });
 
@@ -320,6 +321,14 @@ export async function editPost(
       editReason: input.reason ?? null
     });
 
+    // Обложка живёт в первом посте: правка первого поста её и меняет.
+    if (row.position === 1) {
+      await tx
+        .update(topic)
+        .set({ coverUrl: firstImageOf(input.body) })
+        .where(eq(topic.slug, row.topicSlug));
+    }
+
     await tx
       .update(post)
       .set({
@@ -392,12 +401,21 @@ export async function deletePost(
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Теги создаются на лету: отдельного справочника, который надо вести, нет. */
-async function attachTags(tx: Tx, topicId: string, slugs: string[]): Promise<void> {
-  const normalized = [...new Set(slugs.map((value) => slugify(value, 40)).filter(Boolean))];
+async function attachTags(tx: Tx, topicId: string, labels: string[]): Promise<void> {
+  // Слаг склеивает написания вроде «Знакомство» и «знакомство», а имя хранит то,
+  // как тег набрали в первый раз — его и показывают в ленте и на странице тега.
+  const names = new Map<string, string>();
+  for (const label of labels) {
+    const slug = tagSlug(label, 40);
+    const name = label.trim().replace(/\s+/g, " ").slice(0, 40);
+    if (slug && name && !names.has(slug)) names.set(slug, name);
+  }
+
+  const normalized = [...names.keys()];
   if (!normalized.length) return;
 
-  for (const slug of normalized) {
-    await tx.insert(tag).values({ slug, name: slug }).onConflictDoNothing({ target: tag.slug });
+  for (const [slug, name] of names) {
+    await tx.insert(tag).values({ slug, name }).onConflictDoNothing({ target: tag.slug });
   }
 
   const rows = await tx.select({ id: tag.id }).from(tag).where(inArray(tag.slug, normalized));

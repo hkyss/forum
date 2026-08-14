@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { CategoryCard } from "@/components/forum/category-card";
 import { Pagination } from "@/components/forum/pagination";
+import { TopicCard } from "@/components/forum/topic-card";
 import { TopicRow } from "@/components/forum/topic-row";
 import { Button } from "@/components/ui/button";
 import { Card, EmptyState } from "@/components/ui/card";
@@ -102,8 +103,8 @@ export default async function CategoryPage({ params, searchParams }: Props) {
         ))}
       </nav>
 
-      <Card className="divide-y divide-border">
-        {topics.items.length === 0 ? (
+      {topics.items.length === 0 ? (
+        <Card>
           <EmptyState
             title="В этой категории пока нет тем"
             description={mayPost ? "Создайте первую — она появится здесь сразу." : undefined}
@@ -115,10 +116,21 @@ export default async function CategoryPage({ params, searchParams }: Props) {
               ) : null
             }
           />
-        ) : (
-          topics.items.map((topic) => <TopicRow key={topic.id} topic={topic} />)
-        )}
-      </Card>
+        </Card>
+      ) : category.view === "gallery" ? (
+        /* Вид задаётся категорией, а не читателем: он часть её замысла. */
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {topics.items.map((topic) => (
+            <TopicCard key={topic.id} topic={topic} />
+          ))}
+        </div>
+      ) : (
+        <Card className="divide-y divide-border">
+          {topics.items.map((topic) => (
+            <TopicRow key={topic.id} topic={topic} />
+          ))}
+        </Card>
+      )}
 
       <Pagination
         page={topics.page}

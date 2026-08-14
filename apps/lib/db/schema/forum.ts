@@ -13,7 +13,13 @@ import {
   uuid
 } from "drizzle-orm/pg-core";
 import { user } from "./auth";
-import { categoryModeEnum, contentStateEnum, moderationStateEnum, roleEnum } from "./enums";
+import {
+  categoryModeEnum,
+  categoryViewEnum,
+  contentStateEnum,
+  moderationStateEnum,
+  roleEnum
+} from "./enums";
 
 /** Полнотекстовый вектор Postgres. Заполняется самой БД, приложение его не пишет. */
 export const tsvector = customType<{ data: string; driverData: string }>({
@@ -38,6 +44,8 @@ export const category = pgTable(
     icon: text("icon"),
     position: integer("position").notNull().default(0),
     mode: categoryModeEnum("mode").notNull().default("discussion"),
+    /** Список или галерея. Не зависит от режима — см. CONTEXT.md. */
+    view: categoryViewEnum("view").notNull().default("list"),
 
     /** Минимальная роль для каждого из трёх действий. См. ADR 0003. */
     minRoleRead: roleEnum("min_role_read").notNull().default("guest"),
@@ -107,6 +115,12 @@ export const topic = pgTable(
     moderationState: moderationStateEnum("moderation_state").notNull().default("approved"),
     isPinned: boolean("is_pinned").notNull().default(false),
     isLocked: boolean("is_locked").notNull().default(false),
+
+    /**
+     * Обложка для галерейного вида: первая картинка первого поста. Хранится, а
+     * не выбирается на чтении — иначе список тем разбирал бы markdown каждой.
+     */
+    coverUrl: text("cover_url"),
 
     /** Решение существует только в категориях в режиме qa. */
     solutionPostId: uuid("solution_post_id"),

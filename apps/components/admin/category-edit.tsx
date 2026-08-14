@@ -25,6 +25,7 @@ export function CategoryEdit({
     color: category.color ?? "#2563eb",
     parentId: category.parentId,
     mode: category.mode,
+    view: category.view,
     minRoleRead: category.minRoleRead,
     minRoleCreateTopic: category.minRoleCreateTopic,
     minRoleReply: category.minRoleReply,

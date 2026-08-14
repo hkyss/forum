@@ -11,6 +11,12 @@ export type Role = (typeof roleEnum.enumValues)[number];
 /** Обычное обсуждение или вопрос-ответ, где у темы может появиться решение. */
 export const categoryModeEnum = pgEnum("category_mode", ["discussion", "qa"]);
 
+/**
+ * Как категория показывает свои темы. От режима не зависит намеренно: раздел
+ * «определите по фото» бывает галерейным и вопрос-ответным одновременно.
+ */
+export const categoryViewEnum = pgEnum("category_view", ["list", "gallery"]);
+
 /** Видно всем / скрыто модератором / удалено. Физически строки не исчезают. */
 export const contentStateEnum = pgEnum("content_state", ["visible", "hidden", "deleted"]);
 

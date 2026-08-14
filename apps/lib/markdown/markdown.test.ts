@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { quoteOf, renderMarkdown, toPlainText } from "./index";
+import { firstImageOf, quoteOf, renderMarkdown, toPlainText } from "./index";
 
 describe("рендер markdown", () => {
   it("вырезает разметку, способную выполнить чужой код", async () => {
@@ -73,5 +73,30 @@ describe("цитата", () => {
     expect(quote.startsWith("**@olga** написал:")).toBe(true);
     expect(quote).toContain("> ");
     expect(quote).toContain("…");
+  });
+});
+
+describe("обложка темы", () => {
+  it("берёт первую картинку текста", () => {
+    const body = "Вступление.\n\n![первая](/files/a.png)\n\n![вторая](/files/b.png)";
+
+    expect(firstImageOf(body)).toBe("/files/a.png");
+  });
+
+  it("не считает картинкой пример внутри кода", () => {
+    expect(firstImageOf("```md\n![пример](/x.png)\n```")).toBeNull();
+    expect(firstImageOf("Вот так: `![пример](/x.png)`")).toBeNull();
+  });
+
+  it("пропускает только свои файлы и http(s)", () => {
+    expect(firstImageOf("![a](/files/ok.png)")).toBe("/files/ok.png");
+    expect(firstImageOf("![a](https://example.com/ok.png)")).toBe("https://example.com/ok.png");
+    // Адрес уходит в атрибут src, поэтому всё прочее отбрасывается.
+    expect(firstImageOf("![a](javascript:alert(1))")).toBeNull();
+    expect(firstImageOf("![a](data:image/png;base64,AAAA)")).toBeNull();
+  });
+
+  it("у текста без картинок обложки нет", () => {
+    expect(firstImageOf("Просто текст со [ссылкой](/куда-то).")).toBeNull();
   });
 });

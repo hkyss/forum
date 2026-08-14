@@ -139,6 +139,27 @@ export function toPlainText(markdown: string): string {
     .trim();
 }
 
+/**
+ * Первая картинка текста — обложка темы в галерейном виде. Ищется по исходному
+ * markdown, а не по отрендеренному HTML: у обложки нет разметки, ей нужен адрес.
+ *
+ * Картинки внутри блоков кода не считаются: там `![…](…)` — это пример, а не
+ * изображение.
+ */
+export function firstImageOf(markdown: string): string | null {
+  const withoutCode = markdown.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ");
+  const match = /!\[[^\]]*\]\(\s*(\S+?)(?:\s+"[^"]*")?\s*\)/.exec(withoutCode);
+  if (!match) return null;
+
+  const url = match[1];
+
+  // Ссылка попадёт в атрибут src, поэтому пропускаем только то, что заведомо
+  // безопасно: свои файлы и обычный http(s).
+  if (url.startsWith("/") || /^https?:\/\//i.test(url)) return url.slice(0, 500);
+
+  return null;
+}
+
 /** Цитата поста для кнопки «ответить»: автор, ссылка и текст под «>». */
 export function quoteOf(author: string, body: string, limit = 500): string {
   const trimmed = body.length > limit ? `${body.slice(0, limit).trimEnd()}…` : body;
