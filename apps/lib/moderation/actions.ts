@@ -15,37 +15,13 @@ import {
 import { consumeRate } from "../forum/antispam";
 import { notifyOne } from "../notifications/dispatch";
 import { isModeratorOf, type Viewer } from "../permissions";
+import { audit } from "./audit";
 import { describeTarget } from "./target";
 import type { WriteResult } from "../forum/write";
 
 type SanctionKind = (typeof sanctionEnum.enumValues)[number];
 type ReportTarget = (typeof reportTargetEnum.enumValues)[number];
 type ReportReason = (typeof reportReasonEnum.enumValues)[number];
-
-/**
- * Аудит-запись пишется в той же транзакции, что и само действие. Действие без
- * следа невозможно по построению — а не по договорённости соблюдать порядок.
- */
-async function audit(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0] | typeof db,
-  input: {
-    actorId: string;
-    action: string;
-    targetType: string;
-    targetId: string;
-    reason?: string | null;
-    metadata?: Record<string, unknown>;
-  }
-): Promise<void> {
-  await tx.insert(moderationAction).values({
-    actorId: input.actorId,
-    action: input.action,
-    targetType: input.targetType,
-    targetId: input.targetId,
-    reason: input.reason ?? null,
-    metadata: input.metadata ?? null
-  });
-}
 
 async function requireModeratorOfTopic(
   viewer: Viewer,
