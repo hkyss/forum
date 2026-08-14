@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import type { ReactNode } from "react";
+import Script from "next/script";
 import { Toaster } from "sonner";
 import { SiteHeader } from "@/components/site-header";
-import { ThemeProvider } from "@/components/theme-provider";
+import { THEME_BOOTSTRAP } from "@/components/theme-provider";
 import { getSettings } from "@/lib/settings";
 import "./styles.css";
 
@@ -28,19 +29,22 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html lang={locale} suppressHydrationWarning>
       <body className="min-h-dvh">
+        {/* Ставит класс темы до первой отрисовки; вне дерева гидратации. */}
+        <Script id="theme-bootstrap" strategy="beforeInteractive">
+          {THEME_BOOTSTRAP}
+        </Script>
+
         <NextIntlClientProvider locale={locale} messages={messages}>
-          <ThemeProvider>
-            <div className="flex min-h-dvh flex-col">
-              <SiteHeader />
-              <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
-              <footer className="border-t border-border py-6">
-                <div className="mx-auto max-w-6xl px-4 text-sm text-muted-foreground">
-                  Работает на собственном движке форума
-                </div>
-              </footer>
-            </div>
-            <Toaster position="bottom-right" closeButton richColors />
-          </ThemeProvider>
+          <div className="flex min-h-dvh flex-col">
+            <SiteHeader />
+            <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
+            <footer className="border-t border-border py-6">
+              <div className="mx-auto max-w-6xl px-4 text-sm text-muted-foreground">
+                Работает на собственном движке форума
+              </div>
+            </footer>
+          </div>
+          <Toaster position="bottom-right" closeButton richColors />
         </NextIntlClientProvider>
       </body>
     </html>

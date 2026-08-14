@@ -3,8 +3,8 @@
 import { Bookmark, LogOut, Monitor, Moon, Settings, Shield, Sun, User } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useTheme } from "next-themes";
 import { useTranslations } from "next-intl";
+import { useTheme } from "@/components/theme-provider";
 import { Avatar } from "@/components/ui/avatar";
 import {
   DropdownMenu,
