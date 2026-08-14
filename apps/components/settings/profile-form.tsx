@@ -1,0 +1,147 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { updateProfileAction } from "@/app/actions/profile";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select, Textarea } from "@/components/ui/input";
+
+type Profile = {
+  name: string;
+  username: string;
+  bio: string;
+  website: string;
+  location: string;
+  signature: string;
+  locale: "ru" | "en";
+  timezone: string;
+};
+
+/** Часовые пояса берутся у среды исполнения, а не из зашитого списка. */
+function timezones(): string[] {
+  const supported = Intl.supportedValuesOf?.("timeZone");
+  return supported && supported.length > 0 ? supported : ["UTC", "Europe/Moscow"];
+}
+
+export function ProfileForm({ profile }: { profile: Profile }) {
+  const router = useRouter();
+  const [draft, setDraft] = useState(profile);
+  const [pending, startTransition] = useTransition();
+
+  function set<K extends keyof Profile>(key: K, value: Profile[K]) {
+    setDraft((current) => ({ ...current, [key]: value }));
+  }
+
+  function save() {
+    startTransition(async () => {
+      const result = await updateProfileAction({
+        name: draft.name,
+        bio: draft.bio,
+        website: draft.website,
+        location: draft.location,
+        signature: draft.signature,
+        locale: draft.locale,
+        timezone: draft.timezone
+      });
+
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+
+      toast.success("Сохранено");
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <Field label="Имя участника" htmlFor="username" hint="Меняется только администратором">
+        <Input id="username" value={`@${draft.username}`} disabled readOnly />
+      </Field>
+
+      <Field label="Отображаемое имя" htmlFor="name">
+        <Input
+          id="name"
+          maxLength={60}
+          value={draft.name}
+          onChange={(event) => set("name", event.target.value)}
+        />
+      </Field>
+
+      <Field label="О себе" htmlFor="bio" hint="До 500 символов, без разметки">
+        <Textarea
+          id="bio"
+          maxLength={500}
+          rows={3}
+          value={draft.bio}
+          onChange={(event) => set("bio", event.target.value)}
+        />
+      </Field>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Сайт" htmlFor="website" hint="Полный адрес, вместе с https://">
+          <Input
+            id="website"
+            type="url"
+            placeholder="https://"
+            value={draft.website}
+            onChange={(event) => set("website", event.target.value)}
+          />
+        </Field>
+
+        <Field label="Откуда вы" htmlFor="location">
+          <Input
+            id="location"
+            maxLength={80}
+            value={draft.location}
+            onChange={(event) => set("location", event.target.value)}
+          />
+        </Field>
+      </div>
+
+      <Field label="Подпись" htmlFor="signature" hint="Показывается под каждым вашим сообщением">
+        <Input
+          id="signature"
+          maxLength={200}
+          value={draft.signature}
+          onChange={(event) => set("signature", event.target.value)}
+        />
+      </Field>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Язык интерфейса" htmlFor="locale">
+          <Select
+            id="locale"
+            value={draft.locale}
+            onChange={(event) => set("locale", event.target.value as "ru" | "en")}
+          >
+            <option value="ru">Русский</option>
+            <option value="en">English</option>
+          </Select>
+        </Field>
+
+        <Field label="Часовой пояс" htmlFor="timezone">
+          <Select
+            id="timezone"
+            value={draft.timezone}
+            onChange={(event) => set("timezone", event.target.value)}
+          >
+            {timezones().map((zone) => (
+              <option key={zone} value={zone}>
+                {zone}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+
+      <div className="flex justify-end">
+        <Button onClick={save} disabled={pending || !draft.name.trim()}>
+          {pending ? "Сохраняем…" : "Сохранить"}
+        </Button>
+      </div>
+    </div>
+  );
+}
