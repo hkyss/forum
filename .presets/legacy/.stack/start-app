@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+
+# nginx talks FastCGI to this container on port 9000.
+exec php-fpm

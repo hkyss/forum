@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+cd /workspace/apps
+
+# `go run` rebuilds from the mounted source on every container start, which is
+# the closest thing to a dev server the toolchain has without extra tooling.
+exec go run .

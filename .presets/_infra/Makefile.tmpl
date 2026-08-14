@@ -1,0 +1,268 @@
+# Roles, not technologies: `app` is whatever runtime the active preset's
+# manifest names, `assets` only exists for presets that declare it.
+APP_RUN := $(COMPOSE_CI) --profile app run --rm app sh -lc
+ASSETS_RUN := $(COMPOSE_CI) --profile assets run --rm assets sh -lc # preset:legacy
+APP := devctl exec -T --service app -- sh -lc
+ASSETS := devctl exec -T --service assets -- sh -lc # preset:legacy
+
+# >>> preset:next
+DEPS_SCOPES += deps-next
+FE_LINT += next-lint
+FE_FMT += next-fmt
+FE_FMT_CHECK += next-fmt-check
+FE_TYPES += next-types
+FE_TEST += next-test
+FE_BUILD += next-build
+FE_AUDIT += next-audit
+# <<< preset
+# >>> preset:legacy
+DEPS_SCOPES += deps-legacy-fe deps-legacy
+FE_LINT += legacy-fe-lint
+FE_FMT += legacy-fe-fmt
+FE_FMT_CHECK += legacy-fe-fmt-check
+FE_TYPES += legacy-fe-types
+FE_TEST += legacy-fe-test
+FE_BUILD += legacy-fe-build
+FE_AUDIT += legacy-fe-audit
+BE_LINT += legacy-lint
+BE_FMT += legacy-fmt
+BE_FMT_CHECK += legacy-fmt-check
+BE_TYPES += legacy-types
+BE_TEST += legacy-test
+BE_AUDIT += legacy-audit
+# <<< preset
+# >>> preset:laravel
+DEPS_SCOPES += deps-laravel
+BE_LINT += laravel-lint
+BE_FMT += laravel-fmt
+BE_FMT_CHECK += laravel-fmt-check
+BE_TYPES += laravel-types
+BE_TEST += laravel-test
+BE_AUDIT += laravel-audit
+# <<< preset
+# >>> preset:go
+DEPS_SCOPES += deps-go
+BE_LINT += go-lint
+BE_FMT += go-fmt
+BE_FMT_CHECK += go-fmt-check
+BE_TYPES += go-types
+BE_TEST += go-test
+# <<< preset
+# >>> preset:next,legacy
+LINT_SCOPES += fe-lint
+FMT_SCOPES += fe-fmt
+FMT_CHECK_SCOPES += fe-fmt-check
+TYPES_SCOPES += fe-types
+TEST_SCOPES += fe-test
+AUDIT_SCOPES += fe-audit
+# <<< preset
+# >>> preset:laravel,legacy,go
+LINT_SCOPES += be-lint
+FMT_SCOPES += be-fmt
+FMT_CHECK_SCOPES += be-fmt-check
+TYPES_SCOPES += be-types
+TEST_SCOPES += be-test
+# <<< preset
+# >>> preset:laravel,legacy
+AUDIT_SCOPES += be-audit
+# <<< preset
+
+# >>> preset:next
+.PHONY: deps-next
+deps-next:
+	$(APP_RUN) 'cd /workspace/apps && npm ci'
+# <<< preset
+
+# >>> preset:legacy
+.PHONY: deps-legacy-fe deps-legacy
+deps-legacy-fe:
+	$(ASSETS_RUN) 'cd /workspace/apps/frontend && npm ci'
+
+deps-legacy:
+	$(APP_RUN) 'cd /workspace/apps && composer install --no-interaction --prefer-dist'
+# <<< preset
+
+# >>> preset:laravel
+.PHONY: deps-laravel
+deps-laravel:
+	$(APP_RUN) 'cd /workspace/apps && composer install --no-interaction --prefer-dist'
+# <<< preset
+
+# >>> preset:go
+.PHONY: deps-go
+deps-go:
+	$(APP_RUN) 'cd /workspace/apps && go mod download'
+# <<< preset
+
+# >>> preset:next,legacy
+.PHONY: fe fe-lint fe-fmt fe-fmt-check fe-types fe-test fe-build fe-audit
+fe: fe-lint fe-fmt-check fe-types fe-test fe-build
+
+fe-lint: $(FE_LINT)
+
+fe-fmt: $(FE_FMT)
+
+fe-fmt-check: $(FE_FMT_CHECK)
+
+fe-types: $(FE_TYPES)
+
+fe-test: $(FE_TEST)
+
+fe-build: $(FE_BUILD)
+
+fe-audit: $(FE_AUDIT)
+# <<< preset
+
+# >>> preset:laravel,legacy,go
+.PHONY: be be-lint be-fmt be-fmt-check be-types be-test be-audit
+be: be-lint be-fmt-check be-types be-test
+
+be-lint: $(BE_LINT)
+
+be-fmt: $(BE_FMT)
+
+be-fmt-check: $(BE_FMT_CHECK)
+
+be-types: $(BE_TYPES)
+
+be-test: $(BE_TEST)
+
+be-audit: $(BE_AUDIT)
+# <<< preset
+
+# >>> preset:next
+.PHONY: next next-lint next-fmt next-fmt-check next-types next-test next-build next-audit
+next: next-lint next-fmt-check next-types next-test next-build
+
+next-lint:
+	$(APP) 'cd /workspace/apps && npm run lint'
+
+next-fmt:
+	$(APP) 'cd /workspace/apps && npm run format'
+
+next-fmt-check:
+	$(APP) 'cd /workspace/apps && npm run format:check'
+
+next-types:
+	$(APP) 'cd /workspace/apps && npm run typecheck'
+
+next-test:
+	$(APP) 'cd /workspace/apps && npm test'
+
+# .env carries NODE_ENV=development for the dev server; a production build must
+# not inherit it or Next loads the development React into a production bundle.
+next-build:
+	$(APP) 'cd /workspace/apps && NODE_ENV=production npm run build'
+
+next-audit:
+	$(APP_RUN) 'cd /workspace/apps && npm audit --audit-level=high'
+# <<< preset
+
+# >>> preset:legacy
+.PHONY: legacy-fe legacy-fe-lint legacy-fe-fmt legacy-fe-fmt-check legacy-fe-types legacy-fe-test legacy-fe-build legacy-fe-audit
+.PHONY: legacy legacy-lint legacy-fmt legacy-fmt-check legacy-types legacy-test legacy-audit
+legacy-fe: legacy-fe-lint legacy-fe-fmt-check legacy-fe-types legacy-fe-test legacy-fe-build
+
+legacy-fe-lint:
+	$(ASSETS) 'cd /workspace/apps/frontend && npm run lint'
+
+legacy-fe-fmt:
+	$(ASSETS) 'cd /workspace/apps/frontend && npm run format'
+
+legacy-fe-fmt-check:
+	$(ASSETS) 'cd /workspace/apps/frontend && npm run format:check'
+
+legacy-fe-types:
+	$(ASSETS) 'cd /workspace/apps/frontend && npm run typecheck'
+
+legacy-fe-test:
+	$(ASSETS) 'cd /workspace/apps/frontend && npm test'
+
+legacy-fe-build:
+	$(ASSETS) 'cd /workspace/apps/frontend && npm run build'
+
+legacy-fe-audit:
+	$(ASSETS_RUN) 'cd /workspace/apps/frontend && npm audit --audit-level=high'
+
+legacy: legacy-lint legacy-fmt-check legacy-types legacy-test
+
+legacy-lint:
+	$(APP) 'cd /workspace/apps && composer run lint'
+
+legacy-fmt:
+	$(APP) 'cd /workspace/apps && composer run format'
+
+legacy-fmt-check:
+	$(APP) 'cd /workspace/apps && composer run format:check'
+
+legacy-types:
+	$(APP) 'cd /workspace/apps && composer run analyse'
+
+legacy-test:
+	$(APP) 'cd /workspace/apps && composer test'
+
+legacy-audit:
+	$(APP_RUN) 'cd /workspace/apps && composer audit --locked'
+# <<< preset
+
+# >>> preset:laravel
+.PHONY: laravel laravel-lint laravel-fmt laravel-fmt-check laravel-types laravel-test laravel-audit
+laravel: laravel-lint laravel-fmt-check laravel-types laravel-test
+
+laravel-lint:
+	$(APP) 'cd /workspace/apps && composer run lint'
+
+laravel-fmt:
+	$(APP) 'cd /workspace/apps && composer run format'
+
+laravel-fmt-check:
+	$(APP) 'cd /workspace/apps && composer run format:check'
+
+laravel-types:
+	$(APP) 'cd /workspace/apps && composer run analyse'
+
+laravel-test:
+	$(APP) 'cd /workspace/apps && composer test'
+
+laravel-audit:
+	$(APP_RUN) 'cd /workspace/apps && composer audit --locked'
+# <<< preset
+
+# >>> preset:go
+# The Go toolchain ships its own vet, formatter and test runner, so this preset
+# needs no dependencies at all to satisfy the quality gates.
+.PHONY: go go-lint go-fmt go-fmt-check go-types go-test
+go: go-lint go-fmt-check go-types go-test
+
+go-lint:
+	$(APP) 'cd /workspace/apps && go vet ./...'
+
+go-fmt:
+	$(APP) 'cd /workspace/apps && gofmt -w .'
+
+go-fmt-check:
+	$(APP) 'cd /workspace/apps && test -z "$$(gofmt -l .)"'
+
+# -o <dir>/ keeps the compiled binaries out of apps/; the point here is that it
+# compiles, not that it produces something.
+go-types:
+	$(APP) 'cd /workspace/apps && go build -o /tmp/go-build-check/ ./...'
+
+go-test:
+	$(APP) 'cd /workspace/apps && go test ./...'
+# <<< preset
+
+.PHONY: reset-artifacts
+reset-artifacts:
+# >>> preset:next
+	rm -rf apps/node_modules
+# <<< preset
+# >>> preset:legacy
+	rm -rf apps/frontend/node_modules apps/vendor
+# <<< preset
+# >>> preset:laravel
+	rm -rf apps/vendor
+# <<< preset
+# >>> preset:go
+	@echo 'reset-artifacts: the Go build cache lives in the app-cache volume, nothing to remove in apps/'
+# <<< preset

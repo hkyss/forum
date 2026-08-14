@@ -1,0 +1,8 @@
+{
+  "name": "next",
+  "stack": "Next.js + nginx",
+  "runtime": {"dockerfile": ".docker/node/Dockerfile"},
+  "worker": true,
+  "services": ["postgres", "redis", "s3", "mail"],
+  "env": ["NODE_ENV"]
+}

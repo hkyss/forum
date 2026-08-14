@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+cd /workspace/apps
+
+if [ -f artisan ]; then
+  exec php artisan queue:work --sleep=3 --tries=3
+fi
+
+# Idle rather than exit: a worker container that dies looks like a crash in
+# `devctl status`, and this preset ships without artisan until a real Laravel
+# install lands in apps/.
+echo "start-worker: no artisan in apps/, nothing to run."
+exec tail -f /dev/null

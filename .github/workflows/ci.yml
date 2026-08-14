@@ -1,0 +1,207 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - dev
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ALL_PROFILES: app,assets,workers,e2e,tools,postgres,mysql,redis,s3,mail
+
+jobs:
+  validate:
+    name: Validate repository contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create .env from .env.example
+        run: cp .env.example .env
+
+      - name: Validate JSON and smoke contracts
+        run: |
+          docker compose --env-file .env.example -f .docker/compose.yml --profile tools run --rm tools sh -lc 'python -m json.tool .devctl.json >/dev/null'
+          docker compose --env-file .env.example -f .docker/compose.yml --profile tools run --rm tools sh -lc 'python -m json.tool .docker/services.json >/dev/null'
+          docker compose --env-file .env.example -f .docker/compose.yml --profile tools run --rm tools sh -lc 'python scripts/smoke.py'
+
+      - name: Validate Compose config (all profiles)
+        env:
+          COMPOSE_PROFILES: ${{ env.ALL_PROFILES }}
+        run: docker compose --env-file .env.example -f .docker/compose.yml config >/dev/null
+
+  scripts:
+    name: Script tooling tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run scripts/tests
+        run: |
+          docker compose --env-file .env.example -f .docker/compose.yml --profile tools run --rm tools sh -lc \
+            'python -m unittest discover -s scripts/tests -v'
+
+  plan:
+    name: Detect presets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      presets: ${{ steps.detect.outputs.presets }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+      backend: ${{ steps.detect.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: detect
+        run: |
+          presets=$(ls .presets | grep -v '^_' | jq -R . | jq -cs .)
+          fe='[]'
+          be='[]'
+          add() { echo "$1" | jq -c --arg name "$2" --arg path "$3" '. + [{name: $name, path: $path}]'; }
+          [ -d .presets/next ] && fe=$(add "$fe" next .presets/next)
+          [ -d .presets/legacy/frontend ] && fe=$(add "$fe" legacy .presets/legacy/frontend)
+          [ -d .presets/laravel ] && be=$(add "$be" laravel .presets/laravel)
+          [ -f .presets/legacy/composer.json ] && be=$(add "$be" legacy .presets/legacy)
+          echo "presets=$presets" >> "$GITHUB_OUTPUT"
+          echo "frontend=$fe" >> "$GITHUB_OUTPUT"
+          echo "backend=$be" >> "$GITHUB_OUTPUT"
+
+  preset:
+    name: Preset (${{ matrix.preset }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: ${{ fromJSON(needs.plan.outputs.presets) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Installing the preset is what turns its manifest into COMPOSE_PROFILES,
+      # APP_DOCKERFILE and the .devctl.json port list -- everything below only
+      # means something because this ran first.
+      - name: Install the preset
+        run: python3 scripts/install-preset.py --use ${{ matrix.preset }}
+
+      - name: Smoke the resulting project state
+        run: python3 scripts/smoke.py
+
+      - name: Build the runtime images this preset declares
+        run: |
+          docker compose --env-file .env -f .docker/compose.yml --profile app --profile assets build
+
+      - name: Boot the declared services and wait for real health
+        run: |
+          services=$(python3 scripts/skeleton_presets.py --compose-services ${{ matrix.preset }})
+          echo "declared services: $services"
+          # minio-init is a one-shot; it is run separately below, not waited on.
+          python3 scripts/wait-for-healthy.py --env-file .env --timeout 240 \
+            $(echo "$services" | tr ' ' '\n' | grep -v '^minio-init$' | tr '\n' ' ')
+
+      - name: Provision the bucket when this preset asked for object storage
+        run: |
+          if python3 scripts/skeleton_presets.py --compose-services ${{ matrix.preset }} | grep -q minio-init; then
+            docker compose --env-file .env -f .docker/compose.yml run --rm minio-init
+          else
+            echo "preset ${{ matrix.preset }} declares no object storage, skipping"
+          fi
+
+      - name: Check the gateway answers /health
+        run: |
+          port=$(grep '^PORT_HTTP=' .env | cut -d= -f2)
+          for _ in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" || true)
+            [ "$code" = "204" ] && break
+            sleep 3
+          done
+          echo "GET /health -> $code"
+          [ "$code" = "204" ]
+
+      - name: Tear down
+        if: always()
+        run: docker compose --env-file .env -f .docker/compose.yml down --volumes --remove-orphans
+
+  frontend:
+    name: Frontend (${{ matrix.app.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: plan
+    if: needs.plan.outputs.frontend != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.plan.outputs.frontend) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.app.path }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: ${{ matrix.app.path }}/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  backend:
+    name: Backend (${{ matrix.app.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: plan
+    if: needs.plan.outputs.backend != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.plan.outputs.backend) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.app.path }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          coverage: none
+          tools: composer:v2
+
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer run check
+
+  go:
+    name: Backend (go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .presets/go
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26"
+          cache-dependency-path: .presets/go/go.mod
+
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go build -o /tmp/go-build-check/ ./...
+      - run: go test ./...

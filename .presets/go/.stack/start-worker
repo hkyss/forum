@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+cd /workspace/apps
+
+# A project adds ./cmd/worker and this starts running it; until then the
+# container idles rather than exiting, so it does not read as a crash.
+if [ -d cmd/worker ]; then
+  exec go run ./cmd/worker
+fi
+
+echo "start-worker: no cmd/worker package in apps/, nothing to run."
+exec tail -f /dev/null

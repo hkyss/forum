@@ -1,0 +1,10 @@
+{
+  "$comment": "On MySQL on purpose: legacy projects usually arrive on it, and it keeps the datastore choice in the registry exercised by a real preset.",
+  "name": "legacy",
+  "stack": "PHP public-root + Vite frontend",
+  "runtime": {"dockerfile": ".docker/php/Dockerfile"},
+  "assets": {"dockerfile": ".docker/node/Dockerfile"},
+  "worker": true,
+  "services": ["mysql", "redis", "mail"],
+  "env": ["NODE_ENV", "VITE_API_BASE_URL"]
+}

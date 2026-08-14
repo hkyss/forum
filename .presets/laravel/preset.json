@@ -1,0 +1,8 @@
+{
+  "name": "laravel",
+  "stack": "PHP 8.5-FPM + nginx",
+  "runtime": {"dockerfile": ".docker/php/Dockerfile"},
+  "worker": true,
+  "services": ["postgres", "redis", "mail"],
+  "env": []
+}

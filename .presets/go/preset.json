@@ -1,0 +1,9 @@
+{
+  "$comment": "Deliberately the leanest preset: it proves a stack needs nothing but this folder plus a runtime dockerfile.",
+  "name": "go",
+  "stack": "Go net/http + nginx",
+  "runtime": {"dockerfile": ".docker/go/Dockerfile"},
+  "worker": true,
+  "services": ["postgres", "redis"],
+  "env": []
+}
