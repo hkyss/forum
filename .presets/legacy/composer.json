@@ -1,5 +1,5 @@
 {
-  "name": "company/project-skeleton-legacy",
+  "name": "company/forum-legacy",
   "description": "Legacy PHP plus Vite preset for projects with a public web root.",
   "type": "project",
   "require": {

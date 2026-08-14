@@ -22,7 +22,7 @@ cp .env.example .env
 Required env keys:
 
 ```env
-PROJECT_NAME=devctl_skeleton
+PROJECT_NAME=devctl_forum
 APP_PRESET=none
 PORT_HTTP=8080
 PORT_DB=5432
@@ -84,7 +84,7 @@ devctl up
 Default URL:
 
 ```text
-http://skeleton.localhost
+http://forum.localhost
 ```
 
 Direct Compose fallback:

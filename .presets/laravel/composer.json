@@ -1,5 +1,5 @@
 {
-  "name": "company/project-skeleton-laravel",
+  "name": "company/forum-laravel",
   "description": "Minimal Laravel-style PHP preset for the project skeleton.",
   "type": "project",
   "require": {

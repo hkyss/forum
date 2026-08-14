@@ -26,7 +26,6 @@ help:
 	@printf '  %-24s %s\n' 'devctl exec --service app -- sh' 'Shell into a service container'
 	@printf '  %-24s %s\n' 'devctl open' 'Open the project URL'
 	@printf '\n%s\n' 'Project commands:'
-	@printf '  %-24s %s\n' 'devctl make skeleton.init name=<n> preset=<p>' 'Turn the skeleton into a project' # preset:template
 	@printf '  %-24s %s\n' 'devctl make skeleton.preset use=<p>' 'Install or switch the active app preset'
 	@printf '  %-24s %s\n' 'devctl make skeleton.info' 'Show current project name, active preset, and skeleton version'
 	@printf '  %-24s %s\n' 'devctl make skeleton.presets' 'List available presets'
@@ -47,12 +46,6 @@ help:
 	@printf '  %-24s %s\n' 'make legacy' 'Run all legacy PHP checks'
 	@printf '  %-24s %s\n' 'make go' 'Run all Go preset checks'
 
-# >>> preset:template
-.PHONY: skeleton.init
-skeleton.init:
-	$(TOOLS) 'python scripts/init-project.py $(name) $(if $(preset),--preset $(preset),)'
-	$(COMPOSE_CI) config >/dev/null
-# <<< preset
 
 .PHONY: skeleton.preset
 skeleton.preset:

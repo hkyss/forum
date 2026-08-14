@@ -1,4 +1,4 @@
-name: ${PROJECT_NAME:-project_skeleton}
+name: ${PROJECT_NAME:-devctl_forum}
 
 # Service graph contract:
 #   gateway            always on, the only HTTP entrypoint
