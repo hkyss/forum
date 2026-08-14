@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createTopicAction } from "@/app/actions/forum";
 import { MarkdownEditor } from "@/components/forum/markdown-editor";
+import { EMPTY_POLL, PollEditor, type PollFormState } from "@/components/forum/poll-editor";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/input";
@@ -27,6 +28,7 @@ export function NewTopicForm({
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [tags, setTags] = useState("");
+  const [poll, setPoll] = useState<PollFormState>(EMPTY_POLL);
   const [error, setError] = useState<string | null>(null);
 
   const mode = categories.find((option) => option.slug === categorySlug)?.mode ?? "discussion";
@@ -42,7 +44,16 @@ export function NewTopicForm({
         tagSlugs: tags
           .split(",")
           .map((value) => value.trim())
-          .filter(Boolean)
+          .filter(Boolean),
+        poll: poll.enabled
+          ? {
+              question: poll.question,
+              options: poll.options,
+              maxChoices: poll.maxChoices,
+              isAnonymous: poll.isAnonymous,
+              daysOpen: poll.daysOpen || null
+            }
+          : undefined
       });
 
       if (!result.ok) {
@@ -106,6 +117,8 @@ export function NewTopicForm({
           placeholder="например: настройка, docker"
         />
       </Field>
+
+      <PollEditor value={poll} onChange={setPoll} />
 
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={() => router.back()} disabled={pending}>

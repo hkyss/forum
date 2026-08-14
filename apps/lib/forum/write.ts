@@ -15,6 +15,7 @@ import { canCreateTopic, canEditPost, canReply, type Viewer } from "../permissio
 import { enqueue, QUEUE } from "../queue";
 import { getSettings } from "../settings";
 import { screenContent } from "./antispam";
+import { attachPoll, validatePoll, type PollDraft } from "./polls";
 import { slugify, uniqueTopicSlug } from "./slug";
 
 export type WriteResult<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -31,6 +32,8 @@ export async function createTopic(
     title: string;
     body: string;
     tagSlugs?: string[];
+    /** Опрос заводится вместе с темой и живёт ровно столько же. */
+    poll?: PollDraft;
   }
 ): Promise<WriteResult<{ slug: string }>> {
   const author = viewer.user;
@@ -53,6 +56,11 @@ export async function createTopic(
   if (title.length < 3) return { ok: false, error: "Заголовок слишком короткий" };
   if (title.length > settings.maxTopicTitleLength) {
     return { ok: false, error: "Заголовок слишком длинный" };
+  }
+
+  if (input.poll) {
+    const pollError = validatePoll(input.poll);
+    if (pollError) return { ok: false, error: pollError };
   }
 
   const verdict = await screenContent(viewer, input.body);
@@ -92,6 +100,10 @@ export async function createTopic(
 
     if (input.tagSlugs?.length) {
       await attachTags(tx, topicRow.id, input.tagSlugs.slice(0, settings.maxTagsPerTopic));
+    }
+
+    if (input.poll) {
+      await attachPoll(tx, topicRow.id, input.poll);
     }
 
     if (state === "approved") {

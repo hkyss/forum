@@ -38,7 +38,16 @@ const topicSchema = z.object({
   categorySlug: z.string().min(1),
   title: z.string().min(3),
   body: z.string().min(1),
-  tagSlugs: z.array(z.string()).max(10).optional()
+  tagSlugs: z.array(z.string()).max(10).optional(),
+  poll: z
+    .object({
+      question: z.string().min(3).max(300),
+      options: z.array(z.string()).min(2).max(20),
+      maxChoices: z.number().int().min(1).max(20).optional(),
+      isAnonymous: z.boolean().optional(),
+      daysOpen: z.number().int().min(0).max(365).nullable().optional()
+    })
+    .optional()
 });
 
 export async function createTopicAction(input: unknown): Promise<ActionResult> {

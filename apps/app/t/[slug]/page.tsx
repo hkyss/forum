@@ -5,10 +5,12 @@ import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/forum/pagination";
 import { PostActions } from "@/components/forum/post-actions";
+import { PollCard } from "@/components/forum/poll-card";
 import { PostCard } from "@/components/forum/post-card";
 import { SubscribeButton } from "@/components/forum/subscribe-button";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { isSubscribed, myBookmarks, myReactions, reactionSummary } from "@/lib/forum/interactions";
+import { getPoll } from "@/lib/forum/polls";
 import { getTopicBySlug, listPosts, POSTS_PER_PAGE } from "@/lib/forum/queries";
 import { toPlainText } from "@/lib/markdown";
 import { canMarkSolution, canReply, getViewer, silenceReason } from "@/lib/permissions";
@@ -49,11 +51,12 @@ export default async function TopicPage({ params, searchParams }: Props) {
   const posts = await listPosts(viewer, topic.id, page);
 
   const postIds = posts.items.map((item) => item.id);
-  const [reactions, mine, bookmarked, subscribed] = await Promise.all([
+  const [reactions, mine, bookmarked, subscribed, poll] = await Promise.all([
     reactionSummary(postIds),
     myReactions(viewer, postIds),
     myBookmarks(viewer, postIds),
-    isSubscribed(viewer, topic.id)
+    isSubscribed(viewer, topic.id),
+    getPoll(viewer, topic.id)
   ]);
 
   const maySolve = canMarkSolution(
@@ -113,6 +116,8 @@ export default async function TopicPage({ params, searchParams }: Props) {
           </div>
         ) : null}
       </header>
+
+      {poll && page === 1 ? <PollCard poll={poll} topicSlug={topic.slug} /> : null}
 
       <div className="space-y-3">
         {posts.items.map((post) => (
