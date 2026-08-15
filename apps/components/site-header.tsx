@@ -2,6 +2,7 @@ import { Search, Shield } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { MessagesLink } from "@/components/messages/messages-link";
+import { MobileNav } from "@/components/mobile-nav";
 import { NotificationBell } from "@/components/notification-bell";
 import { Button } from "@/components/ui/button";
 import { UserMenu } from "@/components/user-menu";
@@ -10,9 +11,12 @@ import { unreadCount } from "@/lib/notifications/queries";
 import { getViewer } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
 
+const NAV_LINK =
+  "text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline";
+
 /**
- * Шапка рендерится на сервере: состав пунктов зависит от роли, и отдавать
- * гостю разметку модераторских ссылок нельзя даже скрытой.
+ * The header renders on the server: which items exist depends on the viewer's role, and a
+ * guest must not receive the markup of moderator links even hidden.
  */
 export async function SiteHeader() {
   const [viewer, settings, t] = await Promise.all([
@@ -24,36 +28,30 @@ export async function SiteHeader() {
   const canModerate = viewer.role === "moderator" || viewer.role === "admin";
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
-        <Link href="/" className="font-semibold tracking-tight">
+    <header className="sticky top-0 z-40 border-b border-border bg-background">
+      <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4">
+        {/* The community named itself, so the wordmark is set in the serif. */}
+        <Link
+          href="/"
+          className="font-serif text-lg leading-none font-semibold tracking-tight text-foreground"
+        >
           {settings.forumName}
         </Link>
 
-        <nav className="hidden items-center gap-1 text-sm sm:flex">
-          <Link
-            href="/latest"
-            className="rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
+        <MobileNav />
+
+        <nav className="hidden items-center gap-5 text-sm sm:flex">
+          <Link href="/latest" className={NAV_LINK}>
             {t("latest")}
           </Link>
-          <Link
-            href="/tags"
-            className="rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
+          <Link href="/tags" className={NAV_LINK}>
             {t("tags")}
           </Link>
-          <Link
-            href="/members"
-            className="rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
+          <Link href="/members" className={NAV_LINK}>
             {t("members")}
           </Link>
-          <Link
-            href="/badges"
-            className="rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            Бейджи
+          <Link href="/badges" className={NAV_LINK}>
+            {t("badges")}
           </Link>
         </nav>
 
@@ -82,6 +80,9 @@ export async function SiteHeader() {
                   image: viewer.user.image,
                   role: viewer.role
                 }}
+                // The quota is enough to know: counting what is left on every page is
+                // expensive, and the invites page itself explains when it has run out.
+                canInvite={canModerate || settings.memberInviteQuota > 0}
               />
             </>
           ) : (

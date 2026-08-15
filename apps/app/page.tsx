@@ -28,9 +28,19 @@ export default async function HomePage() {
         title={settings.forumName}
         description={t("membersOnlyBody")}
         action={
-          <Button asChild>
-            <Link href="/sign-in">{nav("signIn")}</Link>
-          </Button>
+          // Both ways through a shut door belong on the door. A stranger who is told to come
+          // back as a member has no reason to go looking in the header for how one is made —
+          // and if this forum does not make new members, the offer is honestly absent.
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button asChild>
+              <Link href="/sign-in">{nav("signIn")}</Link>
+            </Button>
+            {settings.registrationMode !== "closed" ? (
+              <Button asChild variant="outline">
+                <Link href="/sign-up">{nav("signUp")}</Link>
+              </Button>
+            ) : null}
+          </div>
         }
       />
     );
@@ -82,7 +92,7 @@ export default async function HomePage() {
       <aside>
         <SectionHeading
           title={t("latest")}
-          className="border-b-0 pb-1.5"
+          className="border-b-0"
           action={
             <Link
               href="/latest"

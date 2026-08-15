@@ -38,6 +38,23 @@ export async function CategoryCard({ category }: { category: CategorySummary }) 
           </p>
         ) : null}
 
+        {/* A phone has no room for the right-hand column, and dropping it took the size and
+            the age of the category with it — the two things that say whether the section is
+            worth opening. They come back here instead, under the description. */}
+        <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground sm:hidden">
+          <span>
+            <Count kind="topics" count={category.topicsCount} />
+          </span>
+          {category.lastPostAt ? (
+            <span>
+              <span className="mr-1.5" aria-hidden>
+                ·
+              </span>
+              <TimeAgo date={category.lastPostAt} />
+            </span>
+          ) : null}
+        </div>
+
         {category.children.length ? (
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {category.children.map((child) => (

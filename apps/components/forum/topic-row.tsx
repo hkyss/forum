@@ -1,6 +1,8 @@
 import { CheckCircle2, Lock, Pin } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
+import { Count } from "@/components/forum/count";
 import { TimeAgo } from "@/components/forum/time-ago";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/card";
@@ -44,8 +46,49 @@ export function TopicRow({
     <status.Icon className={cn("size-3.5", status.tone)} aria-label={status.label} />
   ) : null;
 
+  // Where the topic is, who wrote last, and when — collected here rather than written out
+  // below so that every gap between them is separated the same way and the middot can be
+  // attached to the item that follows it. A separator standing between two items is an item
+  // itself, and a narrow column leaves it at the end of a line, where a lone dot reads as a
+  // typing mistake rather than as punctuation.
+  const meta: { key: string; node: ReactNode }[] = [];
+
+  if (showCategory) {
+    meta.push({
+      key: "category",
+      node: (
+        <Link
+          href={`/c/${topic.category.slug}`}
+          className="underline-offset-4 hover:text-foreground hover:underline"
+        >
+          <span
+            className="mr-1.5 inline-block size-2 rounded-full align-middle"
+            style={{ backgroundColor: topic.category.color ?? "var(--muted-foreground)" }}
+          />
+          {topic.category.name}
+        </Link>
+      )
+    });
+  }
+
+  meta.push({
+    key: "author",
+    node: topic.author.username ? (
+      <Link
+        href={`/u/${topic.author.username}`}
+        className="underline-offset-4 hover:text-foreground hover:underline"
+      >
+        {topic.author.name}
+      </Link>
+    ) : (
+      <span>{common("deletedMember")}</span>
+    )
+  });
+
+  meta.push({ key: "time", node: <TimeAgo date={topic.lastPostAt} /> });
+
   return (
-    <article className={cn("group flex items-start gap-3", compact ? "py-3.5" : "py-5")}>
+    <article className={cn("flex items-start gap-3", compact ? "py-3.5" : "py-5")}>
       {compact ? null : (
         <Avatar
           name={topic.author.name ?? "?"}
@@ -72,10 +115,14 @@ export function TopicRow({
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           {compact && marker ? <span className="shrink-0 translate-y-0.5">{marker}</span> : null}
 
+          {/* The underline appears where the click works. A row that answers to the cursor
+              along its whole width but only opens from the title promises a hit area it does
+              not have — and the row cannot become one link, because the category and the
+              author inside it are links of their own. */}
           <Link
             href={`/t/${topic.slug}`}
             className={cn(
-              "font-serif underline-offset-4 group-hover:underline",
+              "font-serif underline-offset-4 hover:underline",
               compact ? "line-clamp-2 text-sm leading-snug" : "text-[1.0625rem] leading-snug",
               unread > 0 ? "font-semibold" : "font-medium"
             )}
@@ -89,41 +136,47 @@ export function TopicRow({
           {topic.state === "hidden" ? <Badge tone="danger">{t("hidden")}</Badge> : null}
         </div>
 
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          {showCategory ? (
-            <Link
-              href={`/c/${topic.category.slug}`}
-              className="underline-offset-4 hover:text-foreground hover:underline"
-            >
-              <span
-                className="mr-1.5 inline-block size-2 rounded-full align-middle"
-                style={{ backgroundColor: topic.category.color ?? "var(--muted-foreground)" }}
-              />
-              {topic.category.name}
-            </Link>
-          ) : null}
-
-          {topic.author.username ? (
-            <Link
-              href={`/u/${topic.author.username}`}
-              className="underline-offset-4 hover:text-foreground hover:underline"
-            >
-              {topic.author.name}
-            </Link>
-          ) : (
-            <span>{common("deletedMember")}</span>
-          )}
-
-          <span aria-hidden>·</span>
-          <TimeAgo date={topic.lastPostAt} />
+        {/* Half a space on either side of the dot rather than a full one: the row has three
+            things to fit into a sidebar column, and a separator set as loosely as a word
+            costs a line. */}
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+          {meta.map((item, index) => (
+            <span key={item.key}>
+              {/* Outside the link: the dot separates two names, it does not belong to either
+                  of them, and it has no business lighting up under the cursor. */}
+              {index > 0 ? (
+                <span className="mr-1.5" aria-hidden>
+                  ·
+                </span>
+              ) : null}
+              {item.node}
+            </span>
+          ))}
         </div>
       </div>
 
+      {/* The figure stands on its own: thirty rows cannot repeat the noun thirty times, and
+          tabular figures only form a column when nothing else shares the cell. The noun is
+          still said — to the cursor, and to a reader who is given the row a word at a time and
+          never sees that there is a column at all. */}
       <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5 text-xs text-muted-foreground">
-        <span className="tnum" title={t("posts")}>
+        <span className="tnum" title={t("posts")} aria-hidden>
           {topic.postsCount}
         </span>
-        {unread > 0 ? <span className="tnum text-foreground">+{unread}</span> : null}
+        <span className="sr-only">
+          <Count kind="posts" count={topic.postsCount} />
+        </span>
+
+        {unread > 0 ? (
+          <>
+            <span className="tnum text-foreground" title={t("newPosts")} aria-hidden>
+              +{unread}
+            </span>
+            <span className="sr-only">
+              <Count kind="newPosts" count={unread} />
+            </span>
+          </>
+        ) : null}
       </div>
     </article>
   );
