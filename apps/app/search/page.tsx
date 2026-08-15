@@ -1,14 +1,19 @@
 import { SearchIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { TimeAgo } from "@/components/forum/time-ago";
+import { PageHeading } from "@/components/forum/page-heading";
 import { Pagination } from "@/components/forum/pagination";
-import { Card, EmptyState } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { search } from "@/lib/forum/search";
 import { getViewer } from "@/lib/permissions";
 
-export const metadata: Metadata = { title: "Поиск" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("nav");
+  return { title: t("search") };
+}
 
 export default async function SearchPage({
   searchParams
@@ -16,81 +21,87 @@ export default async function SearchPage({
   searchParams: Promise<{ q?: string; page?: string }>;
 }) {
   const { q = "", page: pageParam } = await searchParams;
-  const viewer = await getViewer();
+  const [viewer, t, nav, common] = await Promise.all([
+    getViewer(),
+    getTranslations("search"),
+    getTranslations("nav"),
+    getTranslations("common")
+  ]);
   const page = Math.max(1, Number(pageParam ?? 1) || 1);
 
   const results = q.trim().length >= 2 ? await search(viewer, q, { page }) : null;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <h1 className="text-xl font-semibold">Поиск</h1>
+    <div className="space-y-6">
+      <PageHeading title={nav("search")} />
 
       <form action="/search" method="get">
         <div className="relative">
-          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             name="q"
             defaultValue={q}
             autoFocus
-            placeholder="Что ищем? Кавычки задают точную фразу, минус исключает слово"
+            placeholder={t("placeholder")}
             className="pl-9"
-            aria-label="Поисковый запрос"
+            aria-label={t("queryLabel")}
           />
         </div>
       </form>
 
       {results === null ? (
-        <Card>
-          <EmptyState
-            icon={<SearchIcon className="size-8" />}
-            title="Введите запрос"
-            description="Ищем по заголовкам тем и тексту сообщений с учётом словоформ и опечаток."
-          />
-        </Card>
+        <EmptyState
+          icon={<SearchIcon className="size-8" />}
+          title={t("prompt")}
+          description={t("promptHint")}
+        />
       ) : results.items.length === 0 ? (
-        <Card>
-          <EmptyState
-            title="Ничего не нашлось"
-            description={`По запросу «${q}» совпадений нет. Попробуйте другие слова.`}
-          />
-        </Card>
+        <EmptyState title={t("nothingFound")} description={t("nothingFoundHint", { query: q })} />
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">Найдено совпадений: {results.total}</p>
+          <p className="text-sm text-muted-foreground">
+            {t("matches")} <span className="tnum">{results.total}</span>
+          </p>
 
-          <div className="space-y-2">
+          <div>
             {results.items.map((hit) => (
-              <Card key={`${hit.topicId}-${hit.position}`} className="p-4">
+              <article key={`${hit.topicId}-${hit.position}`} className="group py-5">
                 <Link
                   href={`/t/${hit.topicSlug}#post-${hit.position}`}
-                  className="font-medium hover:text-primary"
+                  className="font-serif font-medium underline-offset-4 group-hover:underline"
                 >
                   {hit.title}
                 </Link>
 
                 <p
-                  className="mt-1 text-sm text-muted-foreground [&_mark]:bg-warning/30 [&_mark]:text-foreground"
-                  // Экранирование сделано в lib/forum/search: внутри строки
-                  // остаются только теги <mark> вокруг совпадений.
+                  className="mt-1.5 font-serif text-sm leading-relaxed text-muted-foreground [&_mark]:bg-warning/25 [&_mark]:text-foreground"
+                  // Escaping happens in lib/forum/search: only <mark> tags around the matches
+                  // survive inside this string.
                   dangerouslySetInnerHTML={{ __html: hit.snippet }}
                 />
 
                 <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <Link href={`/c/${hit.categorySlug}`} className="hover:text-foreground">
+                  <Link
+                    href={`/c/${hit.categorySlug}`}
+                    className="underline-offset-4 hover:text-foreground hover:underline"
+                  >
                     {hit.categoryName}
                   </Link>
                   <span aria-hidden>·</span>
                   {hit.authorUsername ? (
-                    <Link href={`/u/${hit.authorUsername}`} className="hover:text-foreground">
+                    <Link
+                      href={`/u/${hit.authorUsername}`}
+                      className="underline-offset-4 hover:text-foreground hover:underline"
+                    >
                       {hit.authorName}
                     </Link>
                   ) : (
-                    <span>удалённый участник</span>
+                    <span>{common("deletedMember")}</span>
                   )}
                   <span aria-hidden>·</span>
                   <TimeAgo date={hit.createdAt} />
                 </p>
-              </Card>
+              </article>
             ))}
           </div>
 

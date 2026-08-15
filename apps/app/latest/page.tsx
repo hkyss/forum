@@ -1,11 +1,17 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
+import { FilterNav } from "@/components/forum/filter-nav";
+import { PageHeading } from "@/components/forum/page-heading";
 import { Pagination } from "@/components/forum/pagination";
 import { TopicRow } from "@/components/forum/topic-row";
-import { Card, EmptyState } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/card";
 import { listTopics } from "@/lib/forum/queries";
 import { getViewer } from "@/lib/permissions";
 
-export const metadata: Metadata = { title: "Свежее" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("nav");
+  return { title: t("latest") };
+}
 
 export default async function LatestPage({
   searchParams
@@ -13,7 +19,13 @@ export default async function LatestPage({
   searchParams: Promise<{ page?: string; sort?: string; unread?: string }>;
 }) {
   const { page: pageParam, sort, unread } = await searchParams;
-  const viewer = await getViewer();
+  const [viewer, nav, cat, home] = await Promise.all([
+    getViewer(),
+    getTranslations("nav"),
+    getTranslations("category"),
+    getTranslations("home")
+  ]);
+
   const page = Math.max(1, Number(pageParam ?? 1) || 1);
   const onlyUnread = unread === "1" && Boolean(viewer.user);
 
@@ -24,42 +36,28 @@ export default async function LatestPage({
   });
 
   const tabs = [
-    { href: "/latest", label: "По активности", active: !sort && !onlyUnread },
-    { href: "/latest?sort=new", label: "Новые", active: sort === "new" },
-    { href: "/latest?sort=top", label: "Обсуждаемые", active: sort === "top" },
-    ...(viewer.user
-      ? [{ href: "/latest?unread=1", label: "Непрочитанные", active: onlyUnread }]
-      : [])
+    { href: "/latest", label: cat("sortRecent"), active: !sort && !onlyUnread },
+    { href: "/latest?sort=new", label: cat("sortNew"), active: sort === "new" },
+    { href: "/latest?sort=top", label: cat("sortTop"), active: sort === "top" },
+    ...(viewer.user ? [{ href: "/latest?unread=1", label: nav("unread"), active: onlyUnread }] : [])
   ];
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Свежее</h1>
+    <div className="space-y-6">
+      <PageHeading title={nav("latest")} />
 
-      <nav className="flex flex-wrap gap-1 text-sm">
-        {tabs.map((tab) => (
-          <a
-            key={tab.href}
-            href={tab.href}
-            className={`rounded-md px-2.5 py-1 ${
-              tab.active ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted"
-            }`}
-          >
-            {tab.label}
-          </a>
-        ))}
-      </nav>
+      <FilterNav items={tabs} />
 
-      <Card className="divide-y divide-border">
+      <div>
         {topics.items.length === 0 ? (
           <EmptyState
-            title={onlyUnread ? "Всё прочитано" : "Обсуждений пока нет"}
-            description={onlyUnread ? "Новых сообщений с вашего прошлого визита нет." : undefined}
+            title={onlyUnread ? home("allRead") : home("noTopics")}
+            description={onlyUnread ? home("allReadHint") : undefined}
           />
         ) : (
           topics.items.map((topic) => <TopicRow key={topic.id} topic={topic} showCategory />)
         )}
-      </Card>
+      </div>
 
       <Pagination
         page={topics.page}

@@ -1,27 +1,35 @@
 import { MessagesSquare } from "lucide-react";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { CategoryCard } from "@/components/forum/category-card";
+import { SectionHeading } from "@/components/forum/section-heading";
 import { TopicRow } from "@/components/forum/topic-row";
 import { Button } from "@/components/ui/button";
-import { Card, EmptyState } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/card";
 import { listCategories, listTopics } from "@/lib/forum/queries";
 import { getViewer } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
 
 export default async function HomePage() {
-  const viewer = await getViewer();
-  const settings = await getSettings();
+  const [viewer, settings, t, nav, common, forum] = await Promise.all([
+    getViewer(),
+    getSettings(),
+    getTranslations("home"),
+    getTranslations("nav"),
+    getTranslations("common"),
+    getTranslations("forum")
+  ]);
 
-  // Закрытый форум не показывает гостю даже названия категорий.
+  // A members-only forum does not show a guest even the names of its categories.
   if (settings.membersOnly && !viewer.user) {
     return (
       <EmptyState
         icon={<MessagesSquare className="size-10" />}
         title={settings.forumName}
-        description="Форум доступен только участникам. Войдите, чтобы читать обсуждения."
+        description={t("membersOnlyBody")}
         action={
           <Button asChild>
-            <Link href="/sign-in">Войти</Link>
+            <Link href="/sign-in">{nav("signIn")}</Link>
           </Button>
         }
       />
@@ -34,37 +42,33 @@ export default async function HomePage() {
   ]);
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h1 className="text-lg font-semibold">Категории</h1>
-          {viewer.user ? (
-            <Button asChild size="sm">
-              <Link href="/new">Новая тема</Link>
-            </Button>
-          ) : null}
-        </div>
+    <div className="grid gap-x-12 gap-y-10 lg:grid-cols-[1fr_17rem]">
+      <section>
+        <SectionHeading
+          title={t("categories")}
+          action={
+            viewer.user ? (
+              <Button asChild size="sm">
+                <Link href="/new">{forum("newTopic")}</Link>
+              </Button>
+            ) : null
+          }
+        />
 
         {categories.length === 0 ? (
-          <Card>
-            <EmptyState
-              title="Категорий пока нет"
-              description={
-                viewer.role === "admin"
-                  ? "Создайте первую категорию в админке — форум оживёт сразу."
-                  : "Администратор ещё не завёл ни одного раздела."
-              }
-              action={
-                viewer.role === "admin" ? (
-                  <Button asChild size="sm">
-                    <Link href="/admin/categories">В админку</Link>
-                  </Button>
-                ) : null
-              }
-            />
-          </Card>
+          <EmptyState
+            title={t("noCategories")}
+            description={viewer.role === "admin" ? t("noCategoriesAdmin") : t("noCategoriesMember")}
+            action={
+              viewer.role === "admin" ? (
+                <Button asChild size="sm">
+                  <Link href="/admin/categories">{t("toAdmin")}</Link>
+                </Button>
+              ) : null
+            }
+          />
         ) : (
-          <div className="space-y-3">
+          <div>
             {categories.map((category) => (
               <CategoryCard key={category.id} category={category} />
             ))}
@@ -72,21 +76,32 @@ export default async function HomePage() {
         )}
       </section>
 
-      <aside className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Свежее</h2>
-          <Link href="/latest" className="text-sm text-muted-foreground hover:text-foreground">
-            всё
-          </Link>
-        </div>
+      {/* A glance at what is happening, not a second column of equal standing: the sidebar
+          keeps the narrower measure and drops the rule under its heading, so the eye finishes
+          with the categories before it comes here. */}
+      <aside>
+        <SectionHeading
+          title={t("latest")}
+          className="border-b-0 pb-1.5"
+          action={
+            <Link
+              href="/latest"
+              className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              {common("showAll")}
+            </Link>
+          }
+        />
 
-        <Card className="divide-y divide-border">
+        <div>
           {latest.items.length === 0 ? (
-            <EmptyState title="Обсуждений пока нет" className="py-10" />
+            <EmptyState title={t("noTopics")} className="py-10" />
           ) : (
-            latest.items.map((topic) => <TopicRow key={topic.id} topic={topic} showCategory />)
+            latest.items.map((topic) => (
+              <TopicRow key={topic.id} topic={topic} showCategory compact />
+            ))
           )}
-        </Card>
+        </div>
       </aside>
     </div>
   );
