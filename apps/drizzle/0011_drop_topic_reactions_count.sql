@@ -1,0 +1,1 @@
+ALTER TABLE "topics" DROP COLUMN "reactions_count";

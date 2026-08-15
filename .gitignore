@@ -75,6 +75,9 @@ dumps/
 # Schema bootstrap is infrastructure, not data; it is applied on first boot of
 # an empty postgres volume.
 !.docker/postgres/init/*.sql
+# Drizzle migrations are source: the journal references them by tag, so a
+# checkout without them cannot migrate.
+!apps/drizzle/*.sql
 *.sql.gz
 *.dump
 *.bak

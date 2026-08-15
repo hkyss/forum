@@ -1,0 +1,1 @@
+CREATE INDEX "topics_discussed_idx" ON "topics" USING btree ("state","is_pinned","posts_count");
