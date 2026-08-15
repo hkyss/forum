@@ -76,7 +76,7 @@ export function CategoryForm({
     <div className="space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <Field label={t("name")} htmlFor="name">
+      <Field label={t("name")} htmlFor="name" required>
         <Input
           id="name"
           value={draft.name}

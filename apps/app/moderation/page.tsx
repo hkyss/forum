@@ -1,9 +1,13 @@
-import { Flag, History, ShieldCheck } from "lucide-react";
+import { Flag, History, ShieldCheck, UserPlus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { ApprovePostButton, ResolveReportButtons } from "@/components/moderation/queue-actions";
+import {
+  ApprovePostButton,
+  DecideMembershipButtons,
+  ResolveReportButtons
+} from "@/components/moderation/queue-actions";
 import { TimeAgo } from "@/components/forum/time-ago";
 import { Badge, Card, EmptyState } from "@/components/ui/card";
 import { moderationQueue } from "@/lib/moderation/actions";
@@ -26,7 +30,7 @@ export default async function ModerationPage() {
   const viewer = await getViewer();
   if (viewer.role !== "moderator" && viewer.role !== "admin") notFound();
 
-  const { reports, pending, recent } = await moderationQueue(viewer);
+  const { reports, pending, requests, recent } = await moderationQueue(viewer);
 
   // A moderator needs to see what is being reported, not a type and an identifier.
   const targets = new Map(
@@ -59,16 +63,20 @@ export default async function ModerationPage() {
             <EmptyState title={t("noOpenReports")} className="py-8" />
           ) : (
             reports.map((item) => (
-              <div key={item.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm">
-                    <Badge tone="warning">{report(`reasons.${item.reason}`)}</Badge>{" "}
+              <div key={item.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                {/* basis-64: without a basis the text column shrinks to nothing instead of
+                    letting the buttons wrap under it on a narrow screen. */}
+                <div className="min-w-0 flex-1 basis-64">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                    <Badge tone="warning">{report(`reasons.${item.reason}`)}</Badge>
                     <span className="text-muted-foreground">
                       {t("onTargetFrom", {
                         target: report(`targets.${item.targetType as ReportTargetType}`),
-                        who: item.reporterName ?? t("unknown")
+                        // A bot signs its own findings; a member's name stands for theirs.
+                        who: item.botName ?? item.reporterName ?? t("unknown")
                       })}
                     </span>
+                    {item.botName ? <Badge tone="outline">{t("fromBot")}</Badge> : null}
                   </p>
 
                   {targets.get(item.id) ? (
@@ -117,8 +125,8 @@ export default async function ModerationPage() {
             <EmptyState title={t("queueEmpty")} className="py-8" />
           ) : (
             pending.map((item) => (
-              <div key={item.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
+              <div key={item.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1 basis-64">
                   <Link
                     href={`/t/${item.topicSlug}#post-${item.position}`}
                     className="text-sm font-medium hover:text-primary"
@@ -132,6 +140,51 @@ export default async function ModerationPage() {
                 </div>
 
                 <ApprovePostButton postId={item.id} />
+              </div>
+            ))
+          )}
+        </Card>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="flex items-center gap-2 text-sm font-medium">
+          <UserPlus className="size-4" /> {t("membershipRequests")}
+          {requests.length ? <Badge tone="warning">{requests.length}</Badge> : null}
+        </h2>
+
+        <Card className="divide-y divide-border">
+          {requests.length === 0 ? (
+            <EmptyState title={t("noRequests")} className="py-8" />
+          ) : (
+            requests.map((item) => (
+              <div key={item.userId} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1 basis-64">
+                  <p className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
+                    <span>
+                      {item.name}{" "}
+                      <span className="font-normal text-muted-foreground">@{item.username}</span>
+                    </span>
+                    {/* An unconfirmed address is worth seeing before letting someone in: it
+                        is the one thing about them nobody has checked. */}
+                    {item.emailVerified ? null : (
+                      <Badge tone="outline">{t("emailUnconfirmed")}</Badge>
+                    )}
+                  </p>
+
+                  {item.note ? (
+                    <p className="mt-1 rounded-md bg-muted px-3 py-2 text-sm">
+                      {truncate(item.note, 400)}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs text-muted-foreground">{t("noNote")}</p>
+                  )}
+
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    <TimeAgo date={item.createdAt} />
+                  </p>
+                </div>
+
+                <DecideMembershipButtons userId={item.userId} />
               </div>
             ))
           )}

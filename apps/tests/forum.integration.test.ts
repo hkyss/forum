@@ -12,6 +12,7 @@ import { db, sql as rawSql } from "../lib/db";
 import { category, post, topic, user } from "../lib/db/schema";
 import { createPost, createTopic } from "../lib/forum/write";
 import { listTopics } from "../lib/forum/queries";
+import { hashedSlugFor, topicHash } from "../lib/forum/slug";
 import type { Viewer } from "../lib/permissions";
 import type { CurrentUser } from "../lib/auth/session";
 
@@ -39,7 +40,7 @@ function asViewer(id: string, role: "member" | "moderator" | "admin"): Viewer {
     isTrusted: true
   };
 
-  return { user: person, role, moderatedCategoryIds: [] };
+  return { user: person, role, moderatedCategoryIds: [], membership: null };
 }
 
 async function makeUser(suffix: string, role: "member" | "moderator"): Promise<string> {
@@ -124,6 +125,73 @@ describe("creating a topic", () => {
 
     expect(result.ok).toBe(false);
   });
+
+  it("addresses a topic by its own identifier, whatever it is called", async () => {
+    const title = "Одно и то же название";
+    const viewer = asViewer(memberId, "member");
+
+    const first = await createTopic(viewer, {
+      categorySlug: `${RUN}-open`,
+      title,
+      body: "Первая тема."
+    });
+    const second = await createTopic(viewer, {
+      categorySlug: `${RUN}-open`,
+      title,
+      body: "Вторая тема с тем же названием."
+    });
+
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+
+    const rows = await db
+      .select()
+      .from(topic)
+      .where(inArray(topic.slug, [first.value.slug, second.value.slug]));
+
+    createdTopicIds.push(...rows.map((row) => row.id));
+
+    // Two topics of the same name, and the two addresses have nothing of that name in them.
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.slug).toBe(topicHash(row.id));
+      expect(row.formerSlug).toBeNull();
+    }
+  });
+});
+
+describe("an address from before the hash", () => {
+  async function startTopic(title: string) {
+    const result = await createTopic(asViewer(memberId, "member"), {
+      categorySlug: `${RUN}-open`,
+      title,
+      body: "Первое сообщение темы."
+    });
+
+    if (!result.ok) throw new Error(`topic not created: ${result.error.key}`);
+
+    const [row] = await db.select().from(topic).where(eq(topic.slug, result.value.slug));
+    createdTopicIds.push(row.id);
+    return row;
+  }
+
+  it("leads to the address the topic has now", async () => {
+    const row = await startTopic("Ссылка из поисковика");
+
+    // Stands in for what migration 0019 leaves on a topic that predates it.
+    const before = `${RUN}-ssylka-iz-poiskovika`;
+    await db.update(topic).set({ formerSlug: before }).where(eq(topic.id, row.id));
+
+    expect(await hashedSlugFor(before)).toBe(row.slug);
+  });
+
+  it("answers nothing for a topic that never had another address", async () => {
+    const row = await startTopic("Тема без прошлого");
+
+    expect(await hashedSlugFor(row.slug)).toBeNull();
+    expect(await hashedSlugFor(`${RUN}-nothing-here`)).toBeNull();
+  });
 });
 
 describe("replies in a topic", () => {
@@ -150,6 +218,50 @@ describe("replies in a topic", () => {
     const [after] = await db.select().from(topic).where(eq(topic.id, row.id));
     expect(after.postsCount).toBe(3);
     expect(after.bumpedAt.getTime()).toBeGreaterThanOrEqual(after.createdAt.getTime());
+  });
+
+  it("answers a post of its own topic and refuses one from another", async () => {
+    const viewer = asViewer(memberId, "member");
+
+    const makeTopic = async (title: string) => {
+      const created = await createTopic(viewer, {
+        categorySlug: `${RUN}-open`,
+        title,
+        body: "Первое."
+      });
+      expect(created.ok).toBe(true);
+      if (!created.ok) throw new Error("topic not created");
+
+      const [row] = await db.select().from(topic).where(eq(topic.slug, created.value.slug));
+      createdTopicIds.push(row.id);
+
+      const [opener] = await db.select().from(post).where(eq(post.topicId, row.id));
+      return { topicId: row.id, openerId: opener.id };
+    };
+
+    const here = await makeTopic("Интеграционная тема про ответ");
+    const elsewhere = await makeTopic("Интеграционная тема по соседству");
+
+    const answer = await createPost(viewer, {
+      topicId: here.topicId,
+      body: "Ответ на первое сообщение.",
+      replyToPostId: here.openerId
+    });
+    expect(answer.ok).toBe(true);
+
+    const stored = await db
+      .select({ replyToPostId: post.replyToPostId })
+      .from(post)
+      .where(eq(post.topicId, here.topicId));
+    expect(stored.some((item) => item.replyToPostId === here.openerId)).toBe(true);
+
+    // The link is what the topic page draws "in reply to" from: it may not point outside.
+    const stray = await createPost(viewer, {
+      topicId: here.topicId,
+      body: "Ответ мимо темы.",
+      replyToPostId: elsewhere.openerId
+    });
+    expect(stray.ok).toBe(false);
   });
 
   it("concurrent replies get different positions", async () => {

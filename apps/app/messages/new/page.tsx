@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { NewConversationForm } from "@/components/messages/new-conversation-form";
 import { Alert, Card } from "@/components/ui/card";
+import { FormPage } from "@/components/ui/form-layout";
 import { getViewer, silenceReason } from "@/lib/permissions";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -23,9 +24,7 @@ export default async function NewConversationPage({
   const blocked = silenceReason(viewer);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <h1 className="font-serif text-2xl font-semibold tracking-tight">{t("newMessage")}</h1>
-
+    <FormPage title={t("newMessage")} description={t("emptyHint")}>
       {blocked ? (
         <Alert tone="warning">{serverErrors(blocked.key, blocked.params)}</Alert>
       ) : (
@@ -33,6 +32,6 @@ export default async function NewConversationPage({
           <NewConversationForm initialRecipient={to ?? ""} />
         </Card>
       )}
-    </div>
+    </FormPage>
   );
 }

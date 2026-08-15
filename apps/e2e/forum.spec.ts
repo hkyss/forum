@@ -68,11 +68,21 @@ test.describe("a member", () => {
     await expect(page.getByRole("link", { name: title })).toBeVisible();
   });
 
+  test("walks up from a subcategory to the section it sits in", async ({ page }) => {
+    await page.goto("/c/offtopic");
+
+    const trail = page.getByRole("navigation", { name: "Breadcrumb" });
+    await trail.getByRole("link", { name: "General" }).click();
+
+    await expect(page).toHaveURL("/c/general");
+    await expect(page.getByRole("heading", { name: "General", level: 1 })).toBeVisible();
+  });
+
   test("replies in a topic and the reply appears in the feed", async ({ page }) => {
     const body = `A reply from e2e ${Date.now()}`;
 
-    // Reached by clicking rather than by address: a slug is generated from a title, and a
-    // test that hardcodes one breaks for a reason that has nothing to do with replying.
+    // Reached by clicking rather than by address: a topic is addressed by its identifier, and
+    // a test that hardcodes one breaks for a reason that has nothing to do with replying.
     await page.goto("/c/introductions");
     await page
       .getByRole("link", { name: /Hello everyone/ })
@@ -83,6 +93,32 @@ test.describe("a member", () => {
     await page.getByRole("button", { name: "Publish" }).click();
 
     await expect(page.getByText(body)).toBeVisible();
+  });
+
+  test("quotes a post and the reply says whom it answers", async ({ page }) => {
+    const body = `An answer from e2e ${Date.now()}`;
+
+    await page.goto("/c/help");
+    await page
+      .getByRole("link", { name: /speed up the topic list/ })
+      .first()
+      .click();
+
+    // The first post of the topic — the one the quote has to name afterwards.
+    const opener = page.locator("#post-1");
+    const author = await opener.getByRole("link", { name: /Petrov/ }).innerText();
+    await opener.getByRole("button", { name: "Quote" }).click();
+
+    const field = page.getByPlaceholder(/Write a reply/);
+    await expect(page.getByText(`In reply to ${author}`)).toBeVisible();
+    await expect(field).toHaveValue(/^> /);
+
+    await field.fill(body);
+    await page.getByRole("button", { name: "Publish" }).click();
+
+    // The published reply carries the name of the post it answers, as a link to it.
+    const published = page.locator("article").filter({ hasText: body });
+    await expect(published.getByRole("link", { name: author })).toBeVisible();
   });
 
   test("as an admin, opens moderation and the forum settings", async ({ page }) => {

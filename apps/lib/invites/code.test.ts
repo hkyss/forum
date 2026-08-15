@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isInviteRefusal, normalizeInviteCode } from "./code";
+import { normalizeInviteCode } from "./code";
 
 describe("normalizeInviteCode", () => {
   it("brings a code to one shape whatever it arrived in", () => {
@@ -20,13 +20,5 @@ describe("normalizeInviteCode", () => {
 
   it("does not grow past the length of a code", () => {
     expect(normalizeInviteCode("ABCDEFGHJKMNPQRS")).toBe("ABCD-EFGH-JKMN");
-  });
-});
-
-describe("isInviteRefusal", () => {
-  it("recognises a refusal name and nothing else", () => {
-    expect(isInviteRefusal("codeExpired")).toBe(true);
-    expect(isInviteRefusal("Invite has expired")).toBe(false);
-    expect(isInviteRefusal(undefined)).toBe(false);
   });
 });

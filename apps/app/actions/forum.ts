@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createPost, createTopic, deletePost, editPost } from "@/lib/forum/write";
+import { postToQuote } from "@/lib/forum/queries";
 import { getViewer } from "@/lib/permissions";
 import { err, type ForumError } from "@/lib/errors";
 
@@ -33,6 +34,24 @@ export async function replyToTopicAction(input: unknown): Promise<ActionResult> 
     ok: true,
     redirectTo: `/t/${result.value.topicSlug}#post-${result.value.position}`
   };
+}
+
+/**
+ * The text to quote is fetched when the button is pressed rather than shipped with every post
+ * on the page: a topic of twenty posts would otherwise travel to the browser twice over, once
+ * rendered and once as its source.
+ */
+export async function quotePostAction(
+  input: unknown
+): Promise<{ ok: true; body: string; author: string | null } | { ok: false; error: ForumError }> {
+  const parsed = z.object({ postId: z.string().uuid() }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
+
+  const viewer = await getViewer();
+  const row = await postToQuote(viewer, parsed.data.postId);
+  if (!row) return { ok: false, error: err("postNotFound") };
+
+  return { ok: true, body: row.body, author: row.author };
 }
 
 const topicSchema = z.object({

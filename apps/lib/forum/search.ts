@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db";
+import { toPlainTextWithCode } from "../markdown";
 import { visibleCategoriesCondition, type Viewer } from "../permissions";
 
 export type SearchHit = {
@@ -27,7 +28,10 @@ const HIGHLIGHT_OPEN = "«‹";
 const HIGHLIGHT_CLOSE = "›»";
 
 function highlightToHtml(raw: string): string {
-  const escaped = raw
+  // ts_headline cuts a window out of the post's markdown, so the window keeps whatever
+  // syntax it happened to open: a fence, a backtick, half a link. The sentinels are plain
+  // characters and come through the stripping untouched.
+  const escaped = toPlainTextWithCode(raw)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

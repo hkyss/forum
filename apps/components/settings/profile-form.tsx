@@ -66,7 +66,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         <Input id="username" value={`@${draft.username}`} disabled readOnly />
       </Field>
 
-      <Field label={t("displayName")} htmlFor="name">
+      <Field label={t("displayName")} htmlFor="name" required>
         <Input
           id="name"
           maxLength={60}

@@ -8,7 +8,7 @@ import { Pagination } from "@/components/forum/pagination";
 import { EmptyState } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { search } from "@/lib/forum/search";
-import { getViewer } from "@/lib/permissions";
+import { requireForumAccess } from "@/lib/permissions";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("nav");
@@ -22,7 +22,7 @@ export default async function SearchPage({
 }) {
   const { q = "", page: pageParam } = await searchParams;
   const [viewer, t, nav, common] = await Promise.all([
-    getViewer(),
+    requireForumAccess(),
     getTranslations("search"),
     getTranslations("nav"),
     getTranslations("common")

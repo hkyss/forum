@@ -1,12 +1,6 @@
-import { sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { db } from "../db";
-import { actionRate, bannedWord } from "../db/schema";
-import { getSettings } from "../settings";
-import type { Viewer } from "../permissions";
-import { err, type ForumError } from "../errors";
-
-export type SpamVerdict =
-  { allowed: true; needsReview: boolean } | { allowed: false; reason: ForumError };
+import { actionRate } from "../db/schema";
 
 /**
  * A sliding-window counter. It lives in Postgres rather than in process memory — otherwise
@@ -17,6 +11,51 @@ export async function consumeRate(
   limit: number,
   windowSeconds: number
 ): Promise<boolean> {
+  return (await bumpWindow(key, windowSeconds)) <= limit;
+}
+
+/**
+ * The window the forum counts publishing attempts over. It belongs to the forum rather than to
+ * any bot: one counter key, one window, however many bots ask about it — see ADR 0009.
+ */
+export const POST_RATE_WINDOW_SECONDS = 3600;
+
+const postRateKey = (userId: string) => `post:${userId}`;
+
+/**
+ * Counts one publishing attempt and reports how many stand in the window.
+ *
+ * Advancing the counter is unconditional bookkeeping, done once per attempt before any bot
+ * runs. No condition may do it: three bots asking about the rate would otherwise spend the
+ * same window three times over, and the answer would depend on how many bots are installed.
+ *
+ * It counts attempts rather than published posts on purpose. Someone whose posts are refused
+ * has still spent them, which is what stops a hunt for a wording that gets through.
+ */
+export async function recordPostAttempt(userId: string): Promise<number> {
+  return bumpWindow(postRateKey(userId), POST_RATE_WINDOW_SECONDS);
+}
+
+/** Reads the same counter without touching it: an edit is a save, not a publication. */
+export async function readPostAttempts(userId: string): Promise<number> {
+  const [row] = await db
+    .select({ count: actionRate.count })
+    .from(actionRate)
+    .where(
+      and(
+        eq(actionRate.key, postRateKey(userId)),
+        gt(
+          actionRate.windowStartedAt,
+          new Date(Date.now() - POST_RATE_WINDOW_SECONDS * 1000)
+        )
+      )
+    )
+    .limit(1);
+
+  return row?.count ?? 0;
+}
+
+async function bumpWindow(key: string, windowSeconds: number): Promise<number> {
   const [row] = await db
     .insert(actionRate)
     .values({ key, count: 1, windowStartedAt: new Date() })
@@ -37,65 +76,5 @@ export async function consumeRate(
     })
     .returning({ count: actionRate.count });
 
-  return (row?.count ?? 1) <= limit;
-}
-
-const LINK_PATTERN = /https?:\/\/|www\./i;
-
-/**
- * The single check on text being published. It answers not "spam or not" but what to do with
- * it: let it through, send it for review, or refuse it.
- */
-export async function screenContent(viewer: Viewer, body: string): Promise<SpamVerdict> {
-  const settings = await getSettings();
-  const user = viewer.user;
-
-  if (!user) return { allowed: false, reason: err("signInRequired") };
-
-  if (body.trim().length < settings.minPostLength) {
-    return { allowed: false, reason: err("postTooShort") };
-  }
-
-  if (body.length > settings.maxPostLength) {
-    return { allowed: false, reason: err("postTooLong") };
-  }
-
-  const withinRate = await consumeRate(`post:${user.id}`, settings.postsPerHour, 3600);
-  if (!withinRate) {
-    return { allowed: false, reason: err("tooManyPosts") };
-  }
-
-  const trusted = user.isTrusted || viewer.role === "moderator" || viewer.role === "admin";
-
-  if (!trusted && settings.blockLinksForNewMembers && LINK_PATTERN.test(body)) {
-    return {
-      allowed: false,
-      reason: err("noLinksForNewMembers")
-    };
-  }
-
-  const words = await db.select().from(bannedWord);
-  for (const word of words) {
-    const hit = word.isRegex
-      ? safeRegexTest(word.pattern, body)
-      : body.toLowerCase().includes(word.pattern.toLowerCase());
-
-    if (!hit) continue;
-    if (word.action === "block") {
-      return { allowed: false, reason: err("forbiddenWords") };
-    }
-    return { allowed: true, needsReview: true };
-  }
-
-  const needsReview = !trusted && settings.premoderateFirstPost;
-  return { allowed: true, needsReview };
-}
-
-/** The pattern comes from an admin, so a malformed one must not bring the forum down. */
-function safeRegexTest(pattern: string, value: string): boolean {
-  try {
-    return new RegExp(pattern, "iu").test(value);
-  } catch {
-    return false;
-  }
+  return row?.count ?? 1;
 }

@@ -44,11 +44,16 @@ function viewerFor(key: keyof typeof ids, role: "admin" | "member"): Viewer {
     isTrusted: true
   };
 
-  return { user: person, role, moderatedCategoryIds: [] };
+  return { user: person, role, moderatedCategoryIds: [], membership: null };
 }
 
 const member = () => viewerFor("member", "member");
-const guest = (): Viewer => ({ user: null, role: "guest", moderatedCategoryIds: [] });
+const guest = (): Viewer => ({
+  user: null,
+  role: "guest",
+  moderatedCategoryIds: [],
+  membership: null
+});
 
 /**
  * A vector at a chosen angle from the first axis. Cosine distance between two of them is then

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstImageOf, quoteOf, renderMarkdown, toPlainText } from "./index";
+import { firstImageOf, quoteOf, renderMarkdown, toPlainText, toPlainTextWithCode } from "./index";
 
 describe("markdown rendering", () => {
   it("strips markup able to run somebody else's code", async () => {
@@ -63,6 +63,18 @@ describe("text without markup", () => {
     const plain = toPlainText("# Heading\n\n```js\nvar x = 1;\n```\n\n[text](https://a.b)");
 
     expect(plain).toBe("Heading text");
+  });
+
+  it("keeps what the code said when the preview is allowed to", () => {
+    const plain = toPlainTextWithCode("# Heading\n\n```sql\nselect * from topics\n```\n\nafter");
+
+    expect(plain).toBe("Heading select * from topics after");
+  });
+
+  it("leaves identifiers alone and still strips emphasis", () => {
+    expect(toPlainTextWithCode("`post_id` and `bumped_at` in **bold**")).toBe(
+      "post_id and bumped_at in bold"
+    );
   });
 });
 

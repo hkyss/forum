@@ -50,7 +50,7 @@ function viewerFor(key: keyof typeof ids, role: "admin" | "member"): Viewer {
     isTrusted: true
   };
 
-  return { user: person, role, moderatedCategoryIds: [] };
+  return { user: person, role, moderatedCategoryIds: [], membership: null };
 }
 
 const admin = () => viewerFor("admin", "admin");
@@ -129,7 +129,7 @@ describe("issuing", () => {
     if (!second.ok) return;
 
     const spent = await createInvite(member(), {});
-    expect(spent).toEqual({ ok: false, error: "quotaSpent" });
+    expect(spent).toEqual({ ok: false, error: { key: "inviteQuotaSpent" } });
 
     await claimInvite(second.value.code, `${RUN}-guest@example.com`);
 
@@ -153,7 +153,10 @@ describe("issuing", () => {
   it("leaves inviting to the staff when the quota is zero", async () => {
     await updateSettings({ memberInviteQuota: 0 }, ids.admin);
 
-    expect(await inviteAllowance(member())).toEqual({ allowed: false, reason: "staffOnly" });
+    expect(await inviteAllowance(member())).toEqual({
+      allowed: false,
+      reason: { key: "invitesAreStaffOnly" }
+    });
     expect(await inviteAllowance(admin())).toEqual({ allowed: true, left: null });
 
     await updateSettings({ memberInviteQuota: QUOTA }, ids.admin);
@@ -180,14 +183,17 @@ describe("issuing", () => {
 
   it("refuses an address that is already on the forum", async () => {
     const result = await createInvite(admin(), { email: `${RUN}-other@example.com` });
-    expect(result).toEqual({ ok: false, error: "alreadyMember" });
+    expect(result).toEqual({ ok: false, error: { key: "alreadyMember" } });
   });
 
   it("refuses a member who has not confirmed their email", async () => {
     const unverified = member();
     unverified.user!.emailVerified = false;
 
-    expect(await inviteAllowance(unverified)).toEqual({ allowed: false, reason: "verifyEmail" });
+    expect(await inviteAllowance(unverified)).toEqual({
+      allowed: false,
+      reason: { key: "invitesNeedVerifiedEmail" }
+    });
   });
 });
 
@@ -242,7 +248,7 @@ describe("claiming", () => {
     const loser = first.ok ? second : first;
     expect(loser.ok).toBe(false);
     if (loser.ok) return;
-    expect(loser.error).toBe("codeUsed");
+    expect(loser.error).toEqual({ key: "inviteCodeUsed" });
   });
 
   it("names the reason it refuses", async () => {
@@ -253,18 +259,30 @@ describe("claiming", () => {
 
     const address = `${RUN}-nobody@example.com`;
 
-    expect(await claimInvite(expired.code, address)).toEqual({ ok: false, error: "codeExpired" });
-    expect(await claimInvite(revoked.code, address)).toEqual({ ok: false, error: "codeRevoked" });
-    expect(await claimInvite(spent.code, address)).toEqual({ ok: false, error: "codeUsed" });
+    expect(await claimInvite(expired.code, address)).toEqual({
+      ok: false,
+      error: { key: "inviteCodeExpired" }
+    });
+    expect(await claimInvite(revoked.code, address)).toEqual({
+      ok: false,
+      error: { key: "inviteCodeRevoked" }
+    });
+    expect(await claimInvite(spent.code, address)).toEqual({
+      ok: false,
+      error: { key: "inviteCodeUsed" }
+    });
     expect(await claimInvite(addressed.code, address)).toEqual({
       ok: false,
-      error: "codeOtherEmail"
+      error: { key: "inviteCodeOtherEmail" }
     });
     expect(await claimInvite("ZZZZ-ZZZZ-ZZZZ", address)).toEqual({
       ok: false,
-      error: "codeUnknown"
+      error: { key: "inviteCodeUnknown" }
     });
-    expect(await claimInvite("", address)).toEqual({ ok: false, error: "codeMissing" });
+    expect(await claimInvite("", address)).toEqual({
+      ok: false,
+      error: { key: "inviteCodeMissing" }
+    });
   });
 
   it("accepts an addressed code from the address it names", async () => {
@@ -281,17 +299,23 @@ describe("revoking", () => {
     expect((await revokeInvite(member(), mine.id)).ok).toBe(true);
     expect(await claimInvite(mine.code, `${RUN}-late@example.com`)).toEqual({
       ok: false,
-      error: "codeRevoked"
+      error: { key: "inviteCodeRevoked" }
     });
 
     // Twice is not an error to hide: the second attempt says what happened.
-    expect(await revokeInvite(member(), mine.id)).toEqual({ ok: false, error: "alreadyRevoked" });
+    expect(await revokeInvite(member(), mine.id)).toEqual({
+      ok: false,
+      error: { key: "inviteAlreadyRevoked" }
+    });
   });
 
   it("keeps someone else's code out of a member's reach", async () => {
     const theirs = await seedInvite({ createdById: ids.other });
 
-    expect(await revokeInvite(member(), theirs.id)).toEqual({ ok: false, error: "notYours" });
+    expect(await revokeInvite(member(), theirs.id)).toEqual({
+      ok: false,
+      error: { key: "inviteNotYours" }
+    });
   });
 
   it("writes an audit record when the admin revokes someone else's", async () => {

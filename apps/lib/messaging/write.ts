@@ -270,6 +270,7 @@ async function announce(
     });
 
     await sendLetter({
+      kind: "private_message",
       to: target.email,
       subject: `Private message: ${subject}`,
       body: `${sender.name} wrote to you:\n\n${excerpt}`,

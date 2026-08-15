@@ -11,7 +11,7 @@ import { db, sql as rawSql } from "../lib/db";
 import { badge, category, post, subscription, tag, topic, topicTag, user } from "../lib/db/schema";
 import { env } from "../lib/env";
 import { firstImageOf, renderMarkdown } from "../lib/markdown";
-import { tagSlug, uniqueTopicSlug } from "../lib/forum/slug";
+import { tagSlug, topicHash } from "../lib/forum/slug";
 import { storage, urlFor } from "../lib/storage";
 
 type SeedUser = {
@@ -328,12 +328,14 @@ async function ensureTopic(seed: SeedTopic, userIds: string[]) {
 
   const authorId = userIds[seed.authorIndex];
   const rendered = await renderMarkdown(seed.body);
-  const slug = await uniqueTopicSlug(seed.title);
+  const id = crypto.randomUUID();
+  const slug = topicHash(id);
   const postsCount = seed.replies.length + 1;
 
   const [topicRow] = await db
     .insert(topic)
     .values({
+      id,
       categoryId: categoryRow.id,
       authorId,
       title: seed.title,

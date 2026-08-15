@@ -1,7 +1,9 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
+  bot,
   category,
+  membershipRequest,
   moderationAction,
   post,
   report,
@@ -15,9 +17,15 @@ import {
 import { consumeRate } from "../forum/antispam";
 import { notifyOne } from "../notifications/dispatch";
 import { isModeratorOf, type Viewer } from "../permissions";
+import { enqueue, QUEUE } from "../queue";
 import { audit } from "./audit";
 import { describeTarget } from "./target";
-import { refreshCategoryCounters, type WriteResult } from "../forum/write";
+import {
+  refreshAuthorCounters,
+  refreshCategoryCounters,
+  refreshTopicTail,
+  type WriteResult
+} from "../forum/write";
 import { err } from "../errors";
 
 type SanctionKind = (typeof sanctionEnum.enumValues)[number];
@@ -132,7 +140,13 @@ export async function setPostVisibility(
   if (!actor) return { ok: false, error: err("signInRequired") };
 
   const [row] = await db
-    .select({ id: post.id, topicId: topic.id, slug: topic.slug, categoryId: topic.categoryId })
+    .select({
+      id: post.id,
+      authorId: post.authorId,
+      topicId: topic.id,
+      slug: topic.slug,
+      categoryId: topic.categoryId
+    })
     .from(post)
     .innerJoin(topic, eq(topic.id, post.topicId))
     .where(eq(post.id, input.postId))
@@ -145,6 +159,14 @@ export async function setPostVisibility(
 
   await db.transaction(async (tx) => {
     await tx.update(post).set({ state: input.state }).where(eq(post.id, input.postId));
+
+    // Hiding removes a post from the topic and showing puts it back, so the tail, the totals
+    // above it and the credit its author carries are recomputed either way — otherwise the
+    // topic keeps counting a reply nobody can open, or stops counting one everybody can.
+    await refreshTopicTail(tx, row.topicId);
+    await refreshCategoryCounters(tx, [row.categoryId]);
+    await refreshAuthorCounters(tx, [row.authorId]);
+
     await audit(tx, {
       actorId: actor.id,
       action: input.state === "hidden" ? "post.hide" : "post.show",
@@ -191,14 +213,22 @@ export async function approvePost(
 
     await tx
       .update(topic)
-      .set({ lastPostAt: now, lastPostId: row.id, bumpedAt: now })
+      .set({
+        lastPostAt: now,
+        lastPostId: row.id,
+        bumpedAt: now,
+        // The first post is the topic, so approving it approves the topic. A topic held back
+        // for review is created `pending` and nothing else ever lifts that: without this the
+        // conversation stays invisible to everyone but its author however the queue is worked.
+        ...(row.position === 1 ? { moderationState: "approved" as const } : {})
+      })
       .where(eq(topic.id, row.topicId));
 
     if (row.authorId) {
-      await tx
-        .update(user)
-        .set({ postsCount: sql`${user.postsCount} + 1`, isTrusted: true })
-        .where(eq(user.id, row.authorId));
+      // Passing review is what earns the trust. The credit is recounted rather than added to,
+      // since a post can have been hidden while it waited — then approval owes it nothing.
+      await tx.update(user).set({ isTrusted: true }).where(eq(user.id, row.authorId));
+      await refreshAuthorCounters(tx, [row.authorId]);
     }
 
     await audit(tx, {
@@ -344,6 +374,13 @@ export async function fileReport(
     })
     .returning({ id: report.id });
 
+  /*
+   * Only a member's report wakes the bots. A bot's own finding is written straight to the
+   * table and never passes through here, which is exactly how bots stay deaf to one another —
+   * see ADR 0008.
+   */
+  await enqueue(QUEUE.runBots, { trigger: "report_filed", reportId: row.id });
+
   return { ok: true, value: { id: row.id } };
 }
 
@@ -390,10 +427,38 @@ export async function resolveReport(
   return { ok: true, value: { id: row.id } };
 }
 
-/** The review queue: open reports and everything waiting for pre-moderation. */
+/**
+ * How much is waiting in the queue. The header asks this on every render, so it counts rows
+ * instead of loading them: the queue itself is what shows what they are.
+ */
+export async function moderationQueueCount(viewer: Viewer): Promise<number> {
+  if (viewer.role !== "moderator" && viewer.role !== "admin") return 0;
+
+  const [reports, pending, requests] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(report)
+      .where(eq(report.state, "open")),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(post)
+      .where(eq(post.moderationState, "pending")),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(membershipRequest)
+      .where(eq(membershipRequest.state, "pending"))
+  ]);
+
+  return (reports[0]?.count ?? 0) + (pending[0]?.count ?? 0) + (requests[0]?.count ?? 0);
+}
+
+/**
+ * The review queue: open reports, everything waiting for pre-moderation, and everyone waiting
+ * to be let onto the forum.
+ */
 export async function moderationQueue(viewer: Viewer) {
   if (viewer.role !== "moderator" && viewer.role !== "admin") {
-    return { reports: [], pending: [], recent: [] };
+    return { reports: [], pending: [], requests: [], recent: [] };
   }
 
   const reports = await db
@@ -405,10 +470,14 @@ export async function moderationQueue(viewer: Viewer) {
       details: report.details,
       createdAt: report.createdAt,
       reporterName: user.name,
-      reporterUsername: user.username
+      reporterUsername: user.username,
+      /** A report has one source or the other, never both — see ADR 0008. */
+      botName: bot.name
     })
     .from(report)
     .leftJoin(user, eq(user.id, report.reporterId))
+    .leftJoin(bot, eq(bot.id, report.botId))
+    // A watching bot's findings are kept out of the queue: that is what watching means.
     .where(eq(report.state, "open"))
     .orderBy(desc(report.createdAt))
     .limit(50);
@@ -431,6 +500,23 @@ export async function moderationQueue(viewer: Viewer) {
     .orderBy(desc(post.createdAt))
     .limit(50);
 
+  // Oldest first, unlike everything else here: the others are a stack of incidents, this is a
+  // queue of people, and whoever knocked first has been standing there longest.
+  const requests = await db
+    .select({
+      userId: membershipRequest.userId,
+      note: membershipRequest.note,
+      createdAt: membershipRequest.createdAt,
+      name: user.name,
+      username: user.username,
+      emailVerified: user.emailVerified
+    })
+    .from(membershipRequest)
+    .innerJoin(user, eq(user.id, membershipRequest.userId))
+    .where(eq(membershipRequest.state, "pending"))
+    .orderBy(asc(membershipRequest.createdAt))
+    .limit(50);
+
   const recent = await db
     .select({
       id: moderationAction.id,
@@ -447,5 +533,60 @@ export async function moderationQueue(viewer: Viewer) {
     .orderBy(desc(moderationAction.createdAt))
     .limit(30);
 
-  return { reports, pending, recent };
+  return { reports, pending, requests, recent };
+}
+
+/**
+ * Letting an applicant onto the forum, or turning them away. Until it is decided they read the
+ * forum but write nothing — see canWriteAtAll.
+ *
+ * The decision is made by the same people who work the rest of the queue: an applicant waiting
+ * for the one admin to log in is an applicant who leaves.
+ */
+export async function decideMembership(
+  viewer: Viewer,
+  input: { userId: string; approve: boolean; reason?: string }
+): Promise<WriteResult<{ userId: string }>> {
+  const actor = viewer.user;
+  if (!actor) return { ok: false, error: err("signInRequired") };
+  if (viewer.role !== "moderator" && viewer.role !== "admin") {
+    return { ok: false, error: err("approvalsAreModeratorOnly") };
+  }
+
+  const state = input.approve ? "approved" : "rejected";
+  let decided = false;
+
+  await db.transaction(async (tx) => {
+    // The condition carries `pending` so that two moderators deciding at once produce one
+    // decision and one audit entry rather than two of each.
+    const rows = await tx
+      .update(membershipRequest)
+      .set({ state, decidedById: actor.id, decidedAt: new Date() })
+      .where(
+        and(eq(membershipRequest.userId, input.userId), eq(membershipRequest.state, "pending"))
+      )
+      .returning({ userId: membershipRequest.userId });
+
+    if (rows.length === 0) return;
+    decided = true;
+
+    await audit(tx, {
+      actorId: actor.id,
+      action: input.approve ? "membership.approve" : "membership.reject",
+      targetType: "user",
+      targetId: input.userId,
+      reason: input.reason ?? null
+    });
+  });
+
+  if (!decided) return { ok: false, error: err("requestNotFoundOrHandled") };
+
+  await notifyOne({
+    userId: input.userId,
+    actorId: actor.id,
+    type: "moderation",
+    data: { action: state === "approved" ? "membershipApproved" : "membershipRejected" }
+  });
+
+  return { ok: true, value: { userId: input.userId } };
 }

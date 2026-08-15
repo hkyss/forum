@@ -97,6 +97,40 @@ docker compose --env-file .env -f .docker/compose.yml up --build
 starts its `app` (and `assets`, if declared) plus the datastores it asked for.
 With no preset installed only `gateway` starts, serving the placeholder page.
 
+## Run Mode
+
+Two ways to run the app, one command to switch:
+
+```bash
+make next.mode to=prod
+```
+
+```bash
+make next.mode to=dev
+```
+
+`dev` is the default: the Next dev server, compiling on demand and replacing
+modules in the open page. `prod` is a build served by `next start` — nothing
+compiles while you look at it, and every source change needs another
+`make next.mode to=prod` before it is visible. The mode is stored as `APP_MODE`
+in `.env`, and `to=prod` builds before it starts, which takes about a minute.
+
+The difference worth knowing is how the two name their assets. The dev server
+names a chunk after the module path it came from, so
+`/_next/static/chunks/app_styles_*.css` is the same address before and after a
+rebuild: the address outlives the bytes, and a browser holding one build's
+stylesheet can go on serving it. A build names every chunk after a hash of its
+contents, so that cannot happen. The local gateway answers `no-store` for
+`/_next/static/` to keep it from happening in `dev` either — but if the front
+end looks wrong in `dev` and right in `prod`, staleness in the browser is the
+first thing to rule out, not the code.
+
+That `no-store` applies to `prod` here as well, since both modes are served
+through the same local gateway. Production itself is unaffected — it has no
+nginx at all, and Next keeps its own `immutable` headers there — but it does
+mean caching behaviour is the one thing `APP_MODE=prod` cannot be used to
+check.
+
 ## Health Checks
 
 ```bash
@@ -207,7 +241,25 @@ run — no `artisan`, no `queue:work` script, no `cmd/worker` package. A contain
 that dies would read as a crash in `devctl status`; `devctl logs --service
 worker` tells you which case you are in.
 
+## Caches
+
+```bash
+make cache.clear
+```
+
+Stops the stack, removes the active preset's build caches, and starts it again.
+Only caches go: everything it deletes is regenerated from source on the next
+start, so it costs a slow first request and nothing else. Dependencies are not
+touched — that is `make reset`.
+
+The order matters. A dev server keeps writing into its cache directory for as
+long as it runs, so emptying that directory under a live process is one of the
+ways to end up with a half-written bundle in the first place; the target stops
+the stack before it deletes anything.
+
 ## Rebuild
+
+Caches are the application's own; this rebuilds the images underneath it.
 
 ```bash
 docker compose --env-file .env -f .docker/compose.yml build --no-cache
@@ -272,5 +324,9 @@ place — drop it from the console if you want it gone.
   preset's `services` list; `skeleton.preset` rewrites both together.
 - Missing legacy assets: the `assets` container rebuilds `public/theme/dist` on
   save in watch mode; if assets are still stale, run `devctl make legacy-fe-build`.
+- A page renders without its styles, a `/_next/static/` chunk 404s, or an edit
+  leaves the screen unchanged: the build cache no longer matches the source —
+  `make cache.clear`, then reload the page bypassing the browser cache
+  (<kbd>Shift</kbd>+reload), since the old chunk may still be held there.
 - `devctl make verify` fails on missing dependencies: run `devctl make setup`.
 - Dependency changes: commit updated lock files.

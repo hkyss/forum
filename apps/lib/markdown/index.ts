@@ -139,6 +139,31 @@ export function toPlainText(markdown: string): string {
 }
 
 /**
+ * The same, except the words inside code survive — for a search snippet and for the previews
+ * that quote a post back to its author. A match often sits inside a fenced example, and a
+ * snippet that swallows the very words somebody searched for is worse than one that shows
+ * them without their backticks.
+ *
+ * Emphasis is stripped only where a marker actually closes and neither end is glued to a
+ * word: `select * from` keeps its asterisk and `post_id` keeps its underscore, which the
+ * cruder pass above would eat now that code is no longer thrown away whole.
+ */
+export function toPlainTextWithCode(markdown: string): string {
+  return markdown
+    .replace(/```[^\n]*\n?/g, " ")
+    .replace(/`/g, "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^>\s?/gm, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/(?<![\w*_~])(\*\*|__|~~|\*|_)(?=\S)([\s\S]*?\S)\1(?![\w*_~])/g, "$2")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/\|/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
  * The first image in the text is a topic's cover in the gallery view. It is looked for in the
  * source markdown rather than in the rendered HTML: a cover has no markup, it needs an address.
  *

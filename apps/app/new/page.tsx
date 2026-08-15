@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { NewTopicForm } from "@/components/forum/new-topic-form";
 import { Alert } from "@/components/ui/card";
+import { FormPage } from "@/components/ui/form-layout";
 import { listCategories } from "@/lib/forum/queries";
 import { canCreateTopic, getViewer, silenceReason } from "@/lib/permissions";
 
@@ -35,9 +36,7 @@ export default async function NewTopicPage({
   const blocked = silenceReason(viewer);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <h1 className="font-serif text-2xl font-semibold tracking-tight">{t("newTopic")}</h1>
-
+    <FormPage title={t("newTopic")}>
       {blocked ? (
         <Alert tone="warning">{serverErrors(blocked.key, blocked.params)}</Alert>
       ) : options.length === 0 ? (
@@ -45,6 +44,6 @@ export default async function NewTopicPage({
       ) : (
         <NewTopicForm categories={options} preselected={preselected} />
       )}
-    </div>
+    </FormPage>
   );
 }

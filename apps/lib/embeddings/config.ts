@@ -39,6 +39,11 @@ export const E5_QUERY_PREFIX = "query: ";
  * That is a small corpus, and these are the first numbers worth revisiting once a real
  * community has filled a forum up. Changing EMBEDDINGS_MODEL invalidates both.
  *
+ * `npm run semantic:measure` re-measures all of this against the forum's own topics: where the
+ * noise floor actually sits, how much each cut would offer, and the closest pairs to read
+ * before moving one. Nothing below was measured that way — the seeded corpus is too small for
+ * the numbers it prints to mean anything.
+ *
  * The two classes overlap, and no threshold separates them cleanly: a real paraphrase measured
  * 0.102, while two unrelated questions that merely share a shape ("which forums do you use" /
  * "which editor do you use") measured 0.094. These cuts are therefore a judgement about which

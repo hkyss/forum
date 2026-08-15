@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
-import { FORUM_ERROR_KEYS, toForumErrorKey } from "./errors";
+import { FORUM_ERROR_KEYS, isForumErrorKey, toForumErrorKey } from "./errors";
 
 const catalogues = { en: en.serverErrors, ru: ru.serverErrors } as Record<
   string,
@@ -36,6 +36,13 @@ describe("server error catalogue", () => {
     for (const key of FORUM_ERROR_KEYS) {
       expect(placeholders(catalogues.ru[key]), key).toEqual(placeholders(catalogues.en[key]));
     }
+  });
+
+  it("tells a reason from a sentence", () => {
+    // Sign-up leans on this: a refusal and a message from Better Auth arrive the same way.
+    expect(isForumErrorKey("inviteCodeExpired")).toBe(true);
+    expect(isForumErrorKey("The invite has expired")).toBe(false);
+    expect(isForumErrorKey(undefined)).toBe(false);
   });
 
   it("turns anything it does not recognise into the generic refusal", () => {

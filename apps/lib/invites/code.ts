@@ -1,8 +1,11 @@
 /**
  * Everything about invites that both sides need to know: the sign-up form
- * normalises typing in the browser, the server compares against the same shape,
- * and both name refusals with the same words. The module has no imports on
- * purpose — anything it pulled in would follow it into the browser bundle.
+ * normalises typing in the browser and the server compares against the same
+ * shape. The module has no imports on purpose — anything it pulled in would
+ * follow it into the browser bundle.
+ *
+ * Refusals are not here. They are named in lib/errors like every other refusal
+ * on the forum, and worded from the same catalogue.
  */
 
 /**
@@ -15,42 +18,6 @@ export const INVITE_GROUP_SIZE = 4;
 
 /** More than a hundred at once is not an invite, it is open registration. */
 export const INVITE_MAX_USES = 100;
-
-/**
- * Why an invite was refused. The domain returns the name of the reason and the
- * interface translates it: the same refusal reaches a form, an API client and
- * an error thrown out of the sign-up endpoint, and only one of the three reads
- * a message catalogue.
- */
-export const INVITE_REFUSALS = [
-  "signInRequired",
-  "verifyEmail",
-  "muted",
-  "staffOnly",
-  "quotaSpent",
-  "invalidInput",
-  "invalidEmail",
-  "alreadyMember",
-  "generateFailed",
-  "notFound",
-  "notYours",
-  "alreadyRevoked",
-  "noEmail",
-  "notActive",
-  "tooManyLetters",
-  "codeMissing",
-  "codeUnknown",
-  "codeRevoked",
-  "codeExpired",
-  "codeOtherEmail",
-  "codeUsed"
-] as const;
-
-export type InviteRefusal = (typeof INVITE_REFUSALS)[number];
-
-export function isInviteRefusal(value: unknown): value is InviteRefusal {
-  return typeof value === "string" && (INVITE_REFUSALS as readonly string[]).includes(value);
-}
 
 /**
  * A code travels through letters, messengers and the clipboard, so it arrives

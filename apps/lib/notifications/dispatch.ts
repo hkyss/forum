@@ -198,6 +198,7 @@ export async function fanOutPost(job: FanOutPostJob): Promise<void> {
           : `New reply: ${row.topicTitle}`;
 
       await sendLetter({
+        kind: "notification",
         to: person.email,
         subject,
         body: `${row.authorName} wrote in "${row.topicTitle}":\n\n${excerpt}`,

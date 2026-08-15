@@ -6,7 +6,7 @@ import { Pagination } from "@/components/forum/pagination";
 import { TopicRow } from "@/components/forum/topic-row";
 import { EmptyState } from "@/components/ui/card";
 import { listTopics } from "@/lib/forum/queries";
-import { getViewer } from "@/lib/permissions";
+import { requireForumAccess } from "@/lib/permissions";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("nav");
@@ -20,7 +20,7 @@ export default async function LatestPage({
 }) {
   const { page: pageParam, sort, unread } = await searchParams;
   const [viewer, nav, cat, home] = await Promise.all([
-    getViewer(),
+    requireForumAccess(),
     getTranslations("nav"),
     getTranslations("category"),
     getTranslations("home")

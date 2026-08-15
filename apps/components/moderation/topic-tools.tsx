@@ -1,10 +1,21 @@
 "use client";
 
-import { Copy, Merge, Scissors, Wrench } from "lucide-react";
+import {
+  Copy,
+  FolderInput,
+  Lock,
+  LockOpen,
+  Merge,
+  Pin,
+  PinOff,
+  Scissors,
+  Wrench
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { moveTopicAction, setTopicFlagsAction } from "@/app/actions/moderation";
 import {
   clearDuplicateAction,
   markDuplicateAction,
@@ -12,58 +23,272 @@ import {
   splitTopicAction
 } from "@/app/actions/topic-moderation";
 import { Button } from "@/components/ui/button";
-import { Alert, Card } from "@/components/ui/card";
+import { Alert } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
-  DialogTitle,
-  DialogTrigger
+  DialogTitle
 } from "@/components/ui/dialog";
-import { Checkbox, Field, Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
+} from "@/components/ui/dropdown-menu";
+import { Checkbox, Field, Input, RequiredMark, Select } from "@/components/ui/input";
 import { truncate } from "@/lib/utils";
 import { useServerError } from "@/components/server-error";
 
 export type SplitCandidate = { id: string; position: number; excerpt: string };
+export type MoveTarget = { slug: string; name: string };
+
+type OpenDialog = "merge" | "split" | "duplicate" | "move" | null;
 
 /**
- * Moderator tools over a whole topic. They live in their own block under the feed rather
- * than in every post's menu: merging and splitting change the entire topic, and hitting one
- * by accident in passing should not be easy.
+ * Moderator tools over a whole topic. They sit in the topic's header beside subscribing and
+ * reporting — everything that acts on the topic as a whole is in one place, and a moderator
+ * reaches them from any page of the conversation without scrolling to its end.
+ *
+ * Nothing here fires from the menu alone except locking and pinning, which are one click back
+ * again; the rest asks for a destination or a selection in a dialog first. The dialogs are held
+ * open from here rather than by their own triggers, because the menu closes on the way in.
  */
 export function TopicTools({
   topicId,
+  isPinned,
+  isLocked,
+  duplicateOf,
   posts,
-  duplicateOf
+  categories
 }: {
   topicId: string;
-  posts: SplitCandidate[];
+  isPinned: boolean;
+  isLocked: boolean;
   duplicateOf: { slug: string; title: string } | null;
+  posts: SplitCandidate[];
+  /** Categories the moderator may move this topic into — the current one is not among them. */
+  categories: MoveTarget[];
 }) {
   const t = useTranslations("topicTools");
-  return (
-    <Card className="p-4">
-      <h2 className="flex items-center gap-2 text-sm font-medium">
-        <Wrench className="size-4" /> {t("heading")}
-      </h2>
+  const serverError = useServerError();
+  const router = useRouter();
+  const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [pending, startTransition] = useTransition();
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        <MergeDialog topicId={topicId} />
-        <SplitDialog topicId={topicId} posts={posts} />
-        <DuplicateControl topicId={topicId} duplicateOf={duplicateOf} />
-      </div>
-    </Card>
+  // The first post carries the topic itself and cannot be split out.
+  const splitCandidates = posts.filter((item) => item.position > 1);
+
+  function setFlags(input: { isPinned?: boolean; isLocked?: boolean }, message: string) {
+    startTransition(async () => {
+      const result = await setTopicFlagsAction({ topicId, ...input });
+      if (!result.ok) {
+        toast.error(serverError(result.error));
+        return;
+      }
+      toast.success(message);
+      router.refresh();
+    });
+  }
+
+  function clearDuplicate() {
+    startTransition(async () => {
+      const result = await clearDuplicateAction({ topicId });
+      if (!result.ok) {
+        toast.error(serverError(result.error));
+        return;
+      }
+      toast.success(t("duplicateCleared"));
+      router.refresh();
+    });
+  }
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" title={t("heading")} aria-label={t("heading")}>
+            <Wrench />
+          </Button>
+        </DropdownMenuTrigger>
+
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>{t("heading")}</DropdownMenuLabel>
+
+          <DropdownMenuItem
+            disabled={pending}
+            onSelect={() =>
+              setFlags({ isLocked: !isLocked }, isLocked ? t("unlocked") : t("locked"))
+            }
+          >
+            {isLocked ? <LockOpen /> : <Lock />}
+            {isLocked ? t("unlock") : t("lock")}
+          </DropdownMenuItem>
+
+          <DropdownMenuItem
+            disabled={pending}
+            onSelect={() =>
+              setFlags({ isPinned: !isPinned }, isPinned ? t("unpinned") : t("pinned"))
+            }
+          >
+            {isPinned ? <PinOff /> : <Pin />}
+            {isPinned ? t("unpin") : t("pin")}
+          </DropdownMenuItem>
+
+          <DropdownMenuSeparator />
+
+          <DropdownMenuItem disabled={categories.length === 0} onSelect={() => setDialog("move")}>
+            <FolderInput /> {t("moveAction")}
+          </DropdownMenuItem>
+
+          <DropdownMenuItem onSelect={() => setDialog("merge")}>
+            <Merge /> {t("mergeAction")}
+          </DropdownMenuItem>
+
+          <DropdownMenuItem
+            disabled={splitCandidates.length === 0}
+            onSelect={() => setDialog("split")}
+          >
+            <Scissors /> {t("splitAction")}
+          </DropdownMenuItem>
+
+          {duplicateOf ? (
+            <DropdownMenuItem disabled={pending} onSelect={clearDuplicate}>
+              <Copy /> {t("clearDuplicate")}
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={() => setDialog("duplicate")}>
+              <Copy /> {t("duplicateAction")}
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <MoveDialog
+        topicId={topicId}
+        categories={categories}
+        open={dialog === "move"}
+        onOpenChange={(value) => setDialog(value ? "move" : null)}
+      />
+
+      <MergeDialog
+        topicId={topicId}
+        open={dialog === "merge"}
+        onOpenChange={(value) => setDialog(value ? "merge" : null)}
+      />
+
+      <SplitDialog
+        topicId={topicId}
+        candidates={splitCandidates}
+        open={dialog === "split"}
+        onOpenChange={(value) => setDialog(value ? "split" : null)}
+      />
+
+      <DuplicateDialog
+        topicId={topicId}
+        open={dialog === "duplicate"}
+        onOpenChange={(value) => setDialog(value ? "duplicate" : null)}
+      />
+    </>
   );
 }
 
-function MergeDialog({ topicId }: { topicId: string }) {
+type DialogProps = { open: boolean; onOpenChange: (open: boolean) => void };
+
+function MoveDialog({
+  topicId,
+  categories,
+  open,
+  onOpenChange
+}: DialogProps & { topicId: string; categories: MoveTarget[] }) {
   const t = useTranslations("topicTools");
   const serverError = useServerError();
   const common = useTranslations("common");
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [categorySlug, setCategorySlug] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function submit() {
+    setError(null);
+
+    startTransition(async () => {
+      const result = await moveTopicAction({
+        topicId,
+        categorySlug,
+        reason: reason.trim() || undefined
+      });
+
+      if (!result.ok) {
+        setError(serverError(result.error));
+        return;
+      }
+
+      toast.success(t("moved"));
+      onOpenChange(false);
+      router.refresh();
+    });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("moveTitle")}</DialogTitle>
+          <DialogDescription>{t("moveBody")}</DialogDescription>
+        </DialogHeader>
+
+        {error ? <Alert tone="danger">{error}</Alert> : null}
+
+        <div className="space-y-4">
+          <Field label={t("moveTarget")} htmlFor="move-category" required>
+            <Select
+              id="move-category"
+              value={categorySlug}
+              onChange={(event) => setCategorySlug(event.target.value)}
+            >
+              <option value="">{t("moveTargetEmpty")}</option>
+              {categories.map((item) => (
+                <option key={item.slug} value={item.slug}>
+                  {item.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <Field label={common("reason")} htmlFor="move-reason" hint={t("reasonHint")}>
+            <Input
+              id="move-reason"
+              maxLength={200}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </Field>
+        </div>
+
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>
+            {common("cancel")}
+          </Button>
+          <Button onClick={submit} disabled={pending || !categorySlug}>
+            {pending ? t("moving") : t("move")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MergeDialog({ topicId, open, onOpenChange }: DialogProps & { topicId: string }) {
+  const t = useTranslations("topicTools");
+  const serverError = useServerError();
+  const common = useTranslations("common");
+  const router = useRouter();
   const [targetSlug, setTargetSlug] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -85,20 +310,14 @@ function MergeDialog({ topicId }: { topicId: string }) {
       }
 
       toast.success(t("mergedCount", { count: result.moved }));
-      setOpen(false);
+      onOpenChange(false);
       router.push(`/t/${result.targetSlug}`);
       router.refresh();
     });
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
-          <Merge /> {t("mergeAction")}
-        </Button>
-      </DialogTrigger>
-
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("mergeTitle")}</DialogTitle>
@@ -108,7 +327,12 @@ function MergeDialog({ topicId }: { topicId: string }) {
         {error ? <Alert tone="danger">{error}</Alert> : null}
 
         <div className="space-y-4">
-          <Field label={t("mergeTarget")} htmlFor="merge-target" hint={t("mergeTargetHint")}>
+          <Field
+            label={t("mergeTarget")}
+            htmlFor="merge-target"
+            hint={t("mergeTargetHint")}
+            required
+          >
             <Input
               id="merge-target"
               value={targetSlug}
@@ -128,7 +352,7 @@ function MergeDialog({ topicId }: { topicId: string }) {
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={() => setOpen(false)} disabled={pending}>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>
             {common("cancel")}
           </Button>
           <Button onClick={submit} disabled={pending || !targetSlug.trim()}>
@@ -141,51 +365,21 @@ function MergeDialog({ topicId }: { topicId: string }) {
 }
 
 /**
- * Marking a topic as a repeat of another, or taking the mark off again.
+ * Marking a topic as a repeat of another.
  *
- * It sits beside merge because a moderator reaches this block with the same question in mind,
+ * It sits beside merge because a moderator reaches for them with the same question in mind,
  * and the choice between them is the interesting part: merge when the second conversation adds
  * nothing, mark a duplicate when it does but belongs behind the first.
  */
-function DuplicateControl({
-  topicId,
-  duplicateOf
-}: {
-  topicId: string;
-  duplicateOf: { slug: string; title: string } | null;
-}) {
+function DuplicateDialog({ topicId, open, onOpenChange }: DialogProps & { topicId: string }) {
   const t = useTranslations("topicTools");
   const serverError = useServerError();
   const common = useTranslations("common");
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [originalSlug, setOriginalSlug] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-
-  if (duplicateOf) {
-    return (
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={pending}
-        onClick={() =>
-          startTransition(async () => {
-            const result = await clearDuplicateAction({ topicId });
-            if (!result.ok) {
-              toast.error(serverError(result.error));
-              return;
-            }
-            toast.success(t("duplicateCleared"));
-            router.refresh();
-          })
-        }
-      >
-        <Copy /> {t("clearDuplicate")}
-      </Button>
-    );
-  }
 
   function submit() {
     setError(null);
@@ -204,19 +398,13 @@ function DuplicateControl({
       }
 
       toast.success(t("markedDuplicate"));
-      setOpen(false);
+      onOpenChange(false);
       router.refresh();
     });
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
-          <Copy /> {t("duplicateAction")}
-        </Button>
-      </DialogTrigger>
-
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("duplicateTitle")}</DialogTitle>
@@ -230,6 +418,7 @@ function DuplicateControl({
             label={t("duplicateOriginal")}
             htmlFor="duplicate-original"
             hint={t("mergeTargetHint")}
+            required
           >
             <Input
               id="duplicate-original"
@@ -250,7 +439,7 @@ function DuplicateControl({
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={() => setOpen(false)} disabled={pending}>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>
             {common("cancel")}
           </Button>
           <Button onClick={submit} disabled={pending || !originalSlug.trim()}>
@@ -262,19 +451,20 @@ function DuplicateControl({
   );
 }
 
-function SplitDialog({ topicId, posts }: { topicId: string; posts: SplitCandidate[] }) {
+function SplitDialog({
+  topicId,
+  candidates,
+  open,
+  onOpenChange
+}: DialogProps & { topicId: string; candidates: SplitCandidate[] }) {
   const t = useTranslations("topicTools");
   const serverError = useServerError();
   const common = useTranslations("common");
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-
-  // The first post carries the topic itself and cannot be split out.
-  const candidates = posts.filter((item) => item.position > 1);
 
   function toggle(id: string) {
     setSelected((current) =>
@@ -303,20 +493,14 @@ function SplitDialog({ topicId, posts }: { topicId: string; posts: SplitCandidat
       }
 
       toast.success(t("splitCount", { count: result.moved }));
-      setOpen(false);
+      onOpenChange(false);
       router.push(`/t/${result.slug}`);
       router.refresh();
     });
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" disabled={candidates.length === 0}>
-          <Scissors /> {t("splitAction")}
-        </Button>
-      </DialogTrigger>
-
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("splitTitle")}</DialogTitle>
@@ -326,7 +510,7 @@ function SplitDialog({ topicId, posts }: { topicId: string; posts: SplitCandidat
         {error ? <Alert tone="danger">{error}</Alert> : null}
 
         <div className="space-y-4">
-          <Field label={t("splitNewTitle")} htmlFor="split-title">
+          <Field label={t("splitNewTitle")} htmlFor="split-title" required>
             <Input
               id="split-title"
               maxLength={180}
@@ -338,7 +522,9 @@ function SplitDialog({ topicId, posts }: { topicId: string; posts: SplitCandidat
 
           <fieldset>
             <legend className="mb-2 text-sm font-medium">
-              {t("posts")} {selected.length > 0 ? t("selected", { count: selected.length }) : ""}
+              {t("posts")}
+              <RequiredMark />{" "}
+              {selected.length > 0 ? t("selected", { count: selected.length }) : ""}
             </legend>
 
             <div className="max-h-64 space-y-1 overflow-y-auto rounded-md border border-border p-2">
@@ -373,7 +559,7 @@ function SplitDialog({ topicId, posts }: { topicId: string; posts: SplitCandidat
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={() => setOpen(false)} disabled={pending}>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>
             {common("cancel")}
           </Button>
           <Button

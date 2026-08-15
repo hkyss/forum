@@ -48,7 +48,12 @@ export function PushForm({ vapidPublicKey }: { vapidPublicKey: string }) {
         return;
       }
 
-      const registration = await navigator.serviceWorker.register("/sw.js");
+      // `updateViaCache: "none"` keeps the worker script itself out of the HTTP cache. Without
+      // it the browser may check for a new worker against a cached copy of the old one, which is
+      // how a worker becomes unrecallable: the file that would replace it is never read.
+      const registration = await navigator.serviceWorker.register("/sw.js", {
+        updateViaCache: "none"
+      });
       await navigator.serviceWorker.ready;
 
       const subscription = await registration.pushManager.subscribe({

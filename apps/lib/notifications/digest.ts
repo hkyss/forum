@@ -53,7 +53,10 @@ async function viewerFor(userId: string): Promise<Viewer | null> {
   return {
     user: person,
     role: person.role,
-    moderatedCategoryIds: moderated.map((item) => item.categoryId)
+    moderatedCategoryIds: moderated.map((item) => item.categoryId),
+    // A digest is reading, and reading stays open whatever was decided about the membership.
+    // Whether they may write does not come up here, so it is not asked.
+    membership: null
   };
 }
 
@@ -200,6 +203,7 @@ export async function sendDigestTo(userId: string): Promise<boolean> {
   }
 
   await sendLetter({
+    kind: "digest",
     to: viewer.user.email,
     subject:
       preference.frequency === "daily"

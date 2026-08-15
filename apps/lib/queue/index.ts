@@ -14,6 +14,7 @@ export const QUEUE = {
   awardBadges: "badges.award",
   sendDigest: "digest.send",
   embedTopic: "topic.embed",
+  runBots: "bots.run",
   pruneExpired: "maintenance.prune"
 } as const;
 
@@ -28,6 +29,11 @@ export type SendEmailJob = {
   text: string;
   /** The unsubscribe token; goes into the List-Unsubscribe header. */
   unsubscribeToken?: string;
+  /**
+   * The row in the email log this job settles. Optional: a job queued before the log existed,
+   * or one whose line could not be written, still has to be delivered.
+   */
+  logId?: string;
 };
 
 export type PushNotifyJob = {
@@ -51,6 +57,14 @@ export type AwardBadgesJob = { userId: string };
 /** Without a topic id it is the backfill pass: whatever has no vector, or a stale one. */
 export type EmbedTopicJob = { topicId?: string };
 
+/**
+ * A bot pass over something that has already happened. The job carries an identifier and not a
+ * subject: what the bots read is gathered in the worker, from the forum as it stands when they
+ * run rather than as it stood when the job was queued.
+ */
+export type RunBotsJob =
+  { trigger: "post_published"; postId: string } | { trigger: "report_filed"; reportId: string };
+
 export type JobPayloads = {
   [QUEUE.sendEmail]: SendEmailJob;
   [QUEUE.notifyPush]: PushNotifyJob;
@@ -58,6 +72,7 @@ export type JobPayloads = {
   [QUEUE.rebuildCounters]: { scope: "all" | "topic"; topicId?: string };
   [QUEUE.awardBadges]: AwardBadgesJob;
   [QUEUE.embedTopic]: EmbedTopicJob;
+  [QUEUE.runBots]: RunBotsJob;
   /** A pass over everyone who is due: the frequency comes from each member's own setting. */
   [QUEUE.sendDigest]: Record<string, never>;
   [QUEUE.pruneExpired]: Record<string, never>;

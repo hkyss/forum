@@ -22,6 +22,13 @@ function inviteCodeOf(context: { body?: unknown } | null): string {
   return typeof body?.inviteCode === "string" ? body.inviteCode : "";
 }
 
+/** What the applicant said about themselves when registration is by approval. */
+function joinNoteOf(context: { body?: unknown } | null): string | null {
+  const body = context?.body as { note?: unknown } | undefined;
+  const note = typeof body?.note === "string" ? body.note.trim().slice(0, 1000) : "";
+  return note || null;
+}
+
 /**
  * Better Auth configuration. Roles and bans are run by its admin plugin, so the
  * role/banned/banExpires columns on the users table belong to it rather than to the forum.
@@ -53,6 +60,7 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     sendResetPassword: async ({ user, url }) => {
       await sendLetter({
+        kind: "password_reset",
         to: user.email,
         subject: "Password recovery",
         body:
@@ -69,6 +77,7 @@ export const auth = betterAuth({
     autoSignInAfterVerification: true,
     sendVerificationEmail: async ({ user, url }) => {
       await sendLetter({
+        kind: "verification",
         to: user.email,
         subject: "Confirm your email address",
         body:
@@ -125,7 +134,9 @@ export const auth = betterAuth({
           // catalogue is out of reach here, and the sign-up form translates it itself.
           if (settings.registrationMode === "invite" && context?.path === SIGN_UP_PATH) {
             const claim = await claimInvite(inviteCodeOf(context), candidate.email);
-            if (!claim.ok) throw new APIError("BAD_REQUEST", { message: claim.error });
+            // Only the name travels: an APIError carries a string, and no refusal a code can
+            // earn has values to word.
+            if (!claim.ok) throw new APIError("BAD_REQUEST", { message: claim.error.key });
           }
 
           const requested = normalizeUsername(
@@ -143,6 +154,16 @@ export const auth = betterAuth({
          */
         after: async (created, context) => {
           if (context?.path !== SIGN_UP_PATH) return;
+
+          // Registration by approval: the member exists but waits, and the wait is a row of
+          // its own rather than a column on them — a decision has an author and a date, and a
+          // flag has neither. A member an admin creates by hand is nobody's applicant.
+          if ((await getSettings()).registrationMode === "approval") {
+            await db.insert(schema.membershipRequest).values({
+              userId: created.id,
+              note: joinNoteOf(context)
+            });
+          }
 
           const code = inviteCodeOf(context);
           if (!code) return;

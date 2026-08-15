@@ -10,16 +10,28 @@ import {
   topicTag,
   user
 } from "../db/schema";
+import {
+  NOTHING_MATCHED,
+  postSavingSubject,
+  recordBotFindings,
+  runBots,
+  type BotRun
+} from "../bots";
 import { firstImageOf, renderMarkdown } from "../markdown";
 import { canCreateTopic, canEditPost, canReply, type Viewer } from "../permissions";
 import { enqueue, QUEUE } from "../queue";
 import { getSettings } from "../settings";
-import { screenContent } from "./antispam";
+import { readPostAttempts, recordPostAttempt } from "./antispam";
 import { attachPoll, validatePoll, type PollDraft } from "./polls";
-import { tagSlug, uniqueTopicSlug } from "./slug";
+import { tagSlug, topicHash } from "./slug";
 import { err, type ForumError } from "../errors";
 
 export type WriteResult<T> = { ok: true; value: T } | { ok: false; error: ForumError };
+
+/** A refusing run always carries its wording; the fallback is there so the type need not lie. */
+function refusal(run: BotRun): ForumError {
+  return run.error ?? err("botRefused");
+}
 
 /**
  * Creating a topic and creating a reply are the only two points through which content
@@ -54,27 +66,43 @@ export async function createTopic(
   const settings = await getSettings();
   const title = input.title.trim();
 
-  if (title.length < 3) return { ok: false, error: err("titleTooShort") };
-  if (title.length > settings.maxTopicTitleLength) {
-    return { ok: false, error: err("titleTooLong") };
-  }
-
   if (input.poll) {
     const pollError = validatePoll(input.poll);
     if (pollError) return { ok: false, error: pollError };
   }
 
-  const verdict = await screenContent(viewer, input.body);
-  if (!verdict.allowed) return { ok: false, error: verdict.reason };
+  /*
+   * How long a title or a body may be is no longer decided here: every such check is a bot now,
+   * and the forum keeps none of its own beneath them — see ADR 0009. The counter is advanced
+   * first and once, and the bots only read it.
+   */
+  const subject = await postSavingSubject(
+    viewer,
+    {
+      body: input.body,
+      title,
+      isFirstPost: true,
+      isEdit: false,
+      categoryId: categoryRow.id,
+      tags: { slugs: (input.tagSlugs ?? []).map(tagSlug) }
+    },
+    await recordPostAttempt(author.id)
+  );
+
+  const run = subject ? await runBots(subject) : NOTHING_MATCHED;
+  if (run.verdict === "refuse") return { ok: false, error: refusal(run) };
 
   const rendered = await renderMarkdown(input.body);
-  const slug = await uniqueTopicSlug(title);
-  const state = verdict.needsReview ? ("pending" as const) : ("approved" as const);
+  // The address is the identifier, so the identifier is settled before the row exists.
+  const id = crypto.randomUUID();
+  const slug = topicHash(id);
+  const state = run.verdict === "review" ? ("pending" as const) : ("approved" as const);
 
   const created = await db.transaction(async (tx) => {
     const [topicRow] = await tx
       .insert(topic)
       .values({
+        id,
         categoryId: categoryRow.id,
         authorId: author.id,
         title,
@@ -142,6 +170,10 @@ export async function createTopic(
     return { topicId: topicRow.id, postId: postRow.id };
   });
 
+  // Now there is something for a finding to point at. A refused post never gets this far,
+  // which is why a refusal leaves no report — only the refusal.
+  await recordBotFindings(run.matches, { type: "post", id: created.postId });
+
   await enqueue(QUEUE.fanOutPost, {
     postId: created.postId,
     topicId: created.topicId,
@@ -152,6 +184,10 @@ export async function createTopic(
 
   // The author's counters changed — a badge may have caught up with a new threshold.
   await enqueue(QUEUE.awardBadges, { userId: author.id });
+
+  if (state === "approved") {
+    await enqueue(QUEUE.runBots, { trigger: "post_published", postId: created.postId });
+  }
 
   // What the topic is about is now fixed, so it can be placed among the others.
   await enqueue(QUEUE.embedTopic, { topicId: created.topicId });
@@ -193,11 +229,36 @@ export async function createPost(
     return { ok: false, error: err("cannotReplyHere") };
   }
 
-  const verdict = await screenContent(viewer, input.body);
-  if (!verdict.allowed) return { ok: false, error: verdict.reason };
+  // A reply answers a post in this topic and no other. The link is what the topic page draws
+  // "in reply to" from, and a split may have carried the post it names elsewhere since.
+  if (input.replyToPostId) {
+    const [parent] = await db
+      .select({ id: post.id })
+      .from(post)
+      .where(and(eq(post.id, input.replyToPostId), eq(post.topicId, topicRow.id)))
+      .limit(1);
+
+    if (!parent) return { ok: false, error: err("postsFromAnotherTopic") };
+  }
+
+  const subject = await postSavingSubject(
+    viewer,
+    {
+      body: input.body,
+      title: null,
+      isFirstPost: false,
+      isEdit: false,
+      categoryId: categoryRow.id,
+      tags: { topicId: topicRow.id }
+    },
+    await recordPostAttempt(author.id)
+  );
+
+  const run = subject ? await runBots(subject) : NOTHING_MATCHED;
+  if (run.verdict === "refuse") return { ok: false, error: refusal(run) };
 
   const rendered = await renderMarkdown(input.body);
-  const state = verdict.needsReview ? ("pending" as const) : ("approved" as const);
+  const state = run.verdict === "review" ? ("pending" as const) : ("approved" as const);
   const now = new Date();
 
   const created = await db.transaction(async (tx) => {
@@ -274,6 +335,8 @@ export async function createPost(
     return { postId: postRow.id, position };
   });
 
+  await recordBotFindings(run.matches, { type: "post", id: created.postId });
+
   await enqueue(QUEUE.fanOutPost, {
     postId: created.postId,
     topicId: topicRow.id,
@@ -283,6 +346,15 @@ export async function createPost(
   });
 
   await enqueue(QUEUE.awardBadges, { userId: author.id });
+
+  /*
+   * Only a post that actually reached the forum is a published one. A post held for review has
+   * not been published, and it is not sent round the bots again when a moderator lets it
+   * through: a bot undoing what a person just decided is not a rule, it is an argument.
+   */
+  if (state === "approved") {
+    await enqueue(QUEUE.runBots, { trigger: "post_published", postId: created.postId });
+  }
 
   return { ok: true, value: { position: created.position, topicSlug: topicRow.slug } };
 }
@@ -303,6 +375,7 @@ export async function editPost(
       position: post.position,
       topicId: topic.id,
       topicSlug: topic.slug,
+      topicTitle: topic.title,
       categoryId: topic.categoryId
     })
     .from(post)
@@ -315,8 +388,27 @@ export async function editPost(
     return { ok: false, error: err("cannotEditPost") };
   }
 
-  const verdict = await screenContent(viewer, input.body);
-  if (!verdict.allowed) return { ok: false, error: verdict.reason };
+  /*
+   * An edit is the same trigger as a publication: text reaching the forum is text reaching the
+   * forum, and until now nothing screened it at all — a clean post could be replaced by
+   * anything a minute later. The counter is only read here, not advanced: an edit is a save,
+   * not a publication.
+   */
+  const subject = await postSavingSubject(
+    viewer,
+    {
+      body: input.body,
+      title: row.position === 1 ? row.topicTitle : null,
+      isFirstPost: row.position === 1,
+      isEdit: true,
+      categoryId: row.categoryId,
+      tags: { topicId: row.topicId }
+    },
+    await readPostAttempts(editor.id)
+  );
+
+  const run = subject ? await runBots(subject) : NOTHING_MATCHED;
+  if (run.verdict === "refuse") return { ok: false, error: refusal(run) };
 
   const settings = await getSettings();
   const rendered = await renderMarkdown(input.body);
@@ -347,6 +439,9 @@ export async function editPost(
         bodyMarkdown: input.body,
         bodyHtml: rendered.html,
         updatedAt: now,
+        // An edit that trips a reviewing bot sends the post back to the queue: what is on the
+        // forum now is not what a moderator approved.
+        ...(run.verdict === "review" ? { moderationState: "pending" as const } : {}),
         // An edit in the first minutes is not marked: typos get fixed straight away.
         ...(withinSilentWindow
           ? {}
@@ -358,6 +453,8 @@ export async function editPost(
       })
       .where(eq(post.id, row.id));
   });
+
+  await recordBotFindings(run.matches, { type: "post", id: row.id });
 
   // Editing the first post changes what the topic is about, so its vector no longer matches
   // the text it was made from. Replies do not: the topic is its opening question.
@@ -409,13 +506,7 @@ export async function deletePost(
 
     await refreshTopicTail(tx, row.topicId);
     await refreshCategoryCounters(tx, [row.categoryId]);
-
-    if (row.authorId) {
-      await tx
-        .update(user)
-        .set({ postsCount: sql`greatest(0, ${user.postsCount} - 1)` })
-        .where(eq(user.id, row.authorId));
-    }
+    await refreshAuthorCounters(tx, [row.authorId]);
   });
 
   return { ok: true, value: { topicSlug: row.topicSlug } };
@@ -427,8 +518,8 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * Recomputes a topic's tail: last post, counters, number of participants.
  *
  * Recomputed rather than adjusted by steps, because the events that shift these numbers —
- * deleting a post, merging, splitting — can move the last post as well as the count, and a
- * counter that only ever grows drifts away from the posts that actually exist.
+ * deleting a post, hiding one, merging, splitting — can move the last post as well as the
+ * count, and a counter that only ever grows drifts away from the posts that actually exist.
  */
 export async function refreshTopicTail(tx: Tx, topicId: string): Promise<void> {
   const [last] = await tx
@@ -442,13 +533,17 @@ export async function refreshTopicTail(tx: Tx, topicId: string): Promise<void> {
     .orderBy(sql`${post.position} desc`)
     .limit(1);
 
+  // Counted over the same `visible` the tail above is picked by. A hidden post has left the
+  // conversation for everyone who can read it, so it must leave the number the topic
+  // advertises too: a row promising twelve replies and opening onto eleven reads as a page
+  // that lost one. A post awaiting review still counts — it is `visible` and one decision away.
   const [counts] = await tx
     .select({
       posts: sql<number>`count(*)::int`,
       participants: sql<number>`count(distinct ${post.authorId})::int`
     })
     .from(post)
-    .where(and(eq(post.topicId, topicId), ne(post.state, "deleted")));
+    .where(and(eq(post.topicId, topicId), eq(post.state, "visible")));
 
   await tx
     .update(topic)
@@ -489,6 +584,51 @@ export async function refreshCategoryCounters(
       .update(category)
       .set({ topicsCount: counts?.topics ?? 0, postsCount: counts?.posts ?? 0 })
       .where(eq(category.id, id));
+  }
+}
+
+/**
+ * Recomputes what a member is credited with: posts written and topics started.
+ *
+ * Both numbers follow what other people can actually read. Hiding a post takes the credit away
+ * and showing it gives the credit back; a merged topic stops being a conversation of its own
+ * and stops counting as one; and neither a post nor a topic still awaiting review earns
+ * anything until it is approved — the same line the write path draws when it counts a new one.
+ *
+ * Recomputed rather than stepped up and down, because a single post passes through several of
+ * these events: hidden by a bot, shown by a moderator, deleted by its author. Two steps for one
+ * post is exactly how a counter starts lying, and these numbers are read by the badges and by
+ * the bots' thresholds for a newcomer.
+ */
+export async function refreshAuthorCounters(
+  tx: Tx,
+  authorIds: (string | null | undefined)[]
+): Promise<void> {
+  const ids = [...new Set(authorIds.filter((id): id is string => Boolean(id)))];
+
+  for (const id of ids) {
+    const [posts] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(post)
+      .where(
+        and(eq(post.authorId, id), eq(post.state, "visible"), eq(post.moderationState, "approved"))
+      );
+
+    const [topics] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(topic)
+      .where(
+        and(
+          eq(topic.authorId, id),
+          eq(topic.state, "visible"),
+          eq(topic.moderationState, "approved")
+        )
+      );
+
+    await tx
+      .update(user)
+      .set({ postsCount: posts?.count ?? 0, topicsCount: topics?.count ?? 0 })
+      .where(eq(user.id, id));
   }
 }
 

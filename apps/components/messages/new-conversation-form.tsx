@@ -53,7 +53,7 @@ export function NewConversationForm({ initialRecipient }: { initialRecipient: st
     <div className="space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <Field label={t("to")} htmlFor="recipients" hint={t("toHint")}>
+      <Field label={t("to")} htmlFor="recipients" hint={t("toHint")} required>
         <Input
           id="recipients"
           value={recipients}
@@ -62,7 +62,7 @@ export function NewConversationForm({ initialRecipient }: { initialRecipient: st
         />
       </Field>
 
-      <Field label={t("subject")} htmlFor="subject">
+      <Field label={t("subject")} htmlFor="subject" required>
         <Input
           id="subject"
           maxLength={180}
@@ -72,7 +72,7 @@ export function NewConversationForm({ initialRecipient }: { initialRecipient: st
         />
       </Field>
 
-      <Field label={t("message")} htmlFor="pm-body">
+      <Field label={t("message")} htmlFor="pm-body" required>
         <MarkdownEditor
           id="pm-body"
           value={body}

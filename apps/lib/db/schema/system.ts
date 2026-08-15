@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { user } from "./auth";
 import { post } from "./forum";
-import { uploadKindEnum } from "./enums";
+import { EMAIL_KINDS, EMAIL_STATES, uploadKindEnum } from "./enums";
 
 /**
  * Forum settings: name, registration mode, limits, privacy. One row per key, the value is
@@ -24,6 +24,37 @@ export const forumSetting = pgTable("forum_settings", {
   updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 });
+
+/**
+ * What the forum writes to a person, and what happened to it. A row appears for every letter
+ * the forum decided to send — including the ones it then decided not to: a letter stopped by
+ * the switch or by the allowlist is the very thing an admin comes here to see, and a table
+ * that only held successes would answer "why did nothing arrive" with silence.
+ *
+ * The body is deliberately not kept. The log answers who was written to and about what; the
+ * text of a private message is not the admin panel's business.
+ */
+export const emailLog = pgTable(
+  "email_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** What the letter was for. Text rather than an enum: kinds arrive with the code. */
+    kind: text("kind", { enum: EMAIL_KINDS }).notNull(),
+    recipient: text("recipient").notNull(),
+    subject: text("subject").notNull(),
+    state: text("state", { enum: EMAIL_STATES }).notNull().default("queued"),
+    /** Why it was stopped, or what the mail server said when it refused. */
+    reason: text("reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When it stopped being queued — sent, blocked or failed. */
+    settledAt: timestamp("settled_at", { withTimezone: true })
+  },
+  (t) => [
+    index("email_log_created_idx").on(t.createdAt),
+    index("email_log_state_idx").on(t.state, t.createdAt),
+    index("email_log_recipient_idx").on(t.recipient)
+  ]
+);
 
 /**
  * An uploaded file. The key in storage does not depend on whether it is disk or S3 —

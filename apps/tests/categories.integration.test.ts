@@ -16,6 +16,7 @@ import {
   setCategoryModerators,
   updateCategory
 } from "../lib/admin/categories";
+import { getCategoryBySlug, getTopicBySlug } from "../lib/forum/queries";
 import { createTopic } from "../lib/forum/write";
 import type { CurrentUser } from "../lib/auth/session";
 import type { Viewer } from "../lib/permissions";
@@ -44,7 +45,7 @@ function viewerFor(key: keyof typeof ids, role: "admin" | "member"): Viewer {
     isTrusted: true
   };
 
-  return { user: person, role, moderatedCategoryIds: [] };
+  return { user: person, role, moderatedCategoryIds: [], membership: null };
 }
 
 const admin = () => viewerFor("admin", "admin");
@@ -126,6 +127,28 @@ describe("creating", () => {
     expect(result.error.key).toBe("slugTaken");
   });
 
+  it("refuses a name that leaves nothing to make an address from", async () => {
+    const result = await createCategory(admin(), { name: "日本語" });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    // Not "the address is taken": nothing holds it, and the admin has to type one instead.
+    expect(result.error.key).toBe("slugNeedsLatin");
+  });
+
+  // The way out the refusal above points at.
+  it("takes an address typed by hand for such a name", async () => {
+    const result = await createCategory(admin(), { name: "日本語", slug: `${RUN}-jp` });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // Left out of createdCategoryIds on purpose — the tests below reach into it by position.
+    // Cleanup goes by the slug prefix and takes this one too.
+
+    const created = await getAdminCategory(result.value.id);
+    expect(created?.slug).toBe(`${RUN}-jp`);
+  });
+
   it("refuses when someone who may not read may write", async () => {
     const result = await createCategory(admin(), {
       name: "Противоречивые права",
@@ -150,6 +173,65 @@ describe("nesting", () => {
 
     expect(child.ok).toBe(true);
     if (child.ok) createdCategoryIds.push(child.value.id);
+  });
+
+  // Without this the only way out of a subcategory is the home page.
+  it("gives the subcategory the section it sits in", async () => {
+    const child = await getCategoryBySlug(admin(), `${RUN}-child`);
+    expect(child?.parent).toEqual({ slug: `${RUN}-root`, name: "Тестовый раздел" });
+
+    const root = await getCategoryBySlug(admin(), `${RUN}-root`);
+    expect(root?.parent).toBeNull();
+    expect(root?.children.map((item) => item.parent?.slug)).toEqual([`${RUN}-root`]);
+  });
+
+  // The trail above a topic is the same trail, so it has to reach the same section.
+  it("gives a topic in the subcategory the whole trail", async () => {
+    const created = await createTopic(viewerFor("member", "member"), {
+      categorySlug: `${RUN}-child`,
+      title: "Тема ради хлебных крошек",
+      body: "Текст."
+    });
+
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const [row] = await db.select().from(topic).where(eq(topic.slug, created.value.slug));
+    createdTopicIds.push(row.id);
+
+    const detail = await getTopicBySlug(admin(), created.value.slug);
+    expect(detail?.category.slug).toBe(`${RUN}-child`);
+    expect(detail?.category.parent).toEqual({ slug: `${RUN}-root`, name: "Тестовый раздел" });
+  });
+
+  it("keeps a closed section out of the crumbs of a reader who may not open it", async () => {
+    const closed = await createCategory(admin(), {
+      name: "Закрытый раздел",
+      slug: `${RUN}-closed`,
+      minRoleRead: "moderator",
+      minRoleCreateTopic: "moderator",
+      minRoleReply: "moderator"
+    });
+
+    expect(closed.ok).toBe(true);
+    if (!closed.ok) return;
+    createdCategoryIds.push(closed.value.id);
+
+    const inside = await createCategory(admin(), {
+      name: "Открытый подраздел",
+      slug: `${RUN}-inside-closed`,
+      parentId: closed.value.id
+    });
+
+    expect(inside.ok).toBe(true);
+    if (!inside.ok) return;
+    createdCategoryIds.push(inside.value.id);
+
+    const asAdmin = await getCategoryBySlug(admin(), `${RUN}-inside-closed`);
+    expect(asAdmin?.parent?.slug).toBe(`${RUN}-closed`);
+
+    const asMember = await getCategoryBySlug(viewerFor("member", "member"), `${RUN}-inside-closed`);
+    expect(asMember?.parent).toBeNull();
   });
 
   it("does not allow a third", async () => {

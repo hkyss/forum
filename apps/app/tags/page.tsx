@@ -5,6 +5,7 @@ import { Count } from "@/components/forum/count";
 import { PageHeading } from "@/components/forum/page-heading";
 import { EmptyState } from "@/components/ui/card";
 import { listTags } from "@/lib/forum/queries";
+import { requireForumAccess } from "@/lib/permissions";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("tags");
@@ -12,7 +13,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function TagsPage() {
-  const [tags, t] = await Promise.all([listTags(), getTranslations("tags")]);
+  // Neither the list nor the counts are the same for everyone: a tag is named here only when
+  // this viewer can open a topic under it.
+  const viewer = await requireForumAccess();
+  const [tags, t] = await Promise.all([listTags(viewer), getTranslations("tags")]);
 
   return (
     <div className="space-y-6">

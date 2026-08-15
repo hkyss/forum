@@ -41,8 +41,8 @@ export default async function SignUpPage({
 
   return (
     <Card className="p-6">
+      {/* The name of the forum is on the page already, beside the card. */}
       <h1 className="font-serif text-xl font-semibold tracking-tight">{t("signUpTitle")}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">{settings.forumName}</p>
 
       {settings.registrationMode === "invite" ? (
         <Alert tone="neutral" className="mt-4">
@@ -58,6 +58,7 @@ export default async function SignUpPage({
 
       <SignUpForm
         requireInvite={settings.registrationMode === "invite"}
+        askNote={settings.registrationMode === "approval"}
         defaultInvite={invite ?? ""}
       />
 

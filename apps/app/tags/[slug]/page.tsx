@@ -7,7 +7,7 @@ import { TopicRow } from "@/components/forum/topic-row";
 import { EmptyState } from "@/components/ui/card";
 import { getTagBySlug, listTopics } from "@/lib/forum/queries";
 import { decodeSlugParam } from "@/lib/forum/slug";
-import { getViewer } from "@/lib/permissions";
+import { getViewer, requireForumAccess } from "@/lib/permissions";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -16,7 +16,8 @@ type Props = {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const slug = decodeSlugParam((await params).slug);
-  const [tag, t] = await Promise.all([getTagBySlug(slug), getTranslations("tags")]);
+  const viewer = await getViewer();
+  const [tag, t] = await Promise.all([getTagBySlug(viewer, slug), getTranslations("tags")]);
 
   return {
     title: t("withTag", { name: tag?.name ?? slug }),
@@ -27,10 +28,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function TagPage({ params, searchParams }: Props) {
   const slug = decodeSlugParam((await params).slug);
   const { page: pageParam } = await searchParams;
-  const [viewer, t] = await Promise.all([getViewer(), getTranslations("tags")]);
+  const [viewer, t] = await Promise.all([requireForumAccess(), getTranslations("tags")]);
   const page = Math.max(1, Number(pageParam ?? 1) || 1);
 
-  const tag = await getTagBySlug(slug);
+  // A tag whose every topic sits behind a closed door is nothing to this reader.
+  const tag = await getTagBySlug(viewer, slug);
   if (!tag) notFound();
 
   const topics = await listTopics(viewer, { tagSlug: tag.slug, page });

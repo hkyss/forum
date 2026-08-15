@@ -101,10 +101,14 @@ export function TopicRow({
       {/* A column of its own, kept even when a topic has no state: markers line up and every
           title in the list starts at the same place. The sidebar does not get it — there is no
           avatar to sit beside and no thirty rows to hold in line, so an always-empty slot would
-          only indent the column. */}
+          only indent the column.
+
+          The box is exactly one line of the title tall and carries the title's type, so the
+          marker sits in the middle of that line however the title is set, rather than at a
+          margin guessed to look right at one size. */}
       {compact ? null : (
         <span
-          className="mt-1 flex w-4 shrink-0 justify-center"
+          className="flex h-[1.375em] w-4 shrink-0 items-center justify-center text-[1.0625rem]"
           aria-hidden={marker ? undefined : true}
         >
           {marker}
@@ -113,20 +117,35 @@ export function TopicRow({
 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          {compact && marker ? <span className="shrink-0 translate-y-0.5">{marker}</span> : null}
+          {/* In a full list the underline appears where the click works. A row that answers to
+              the cursor along its whole width but only opens from the title promises a hit area
+              it does not have — and the row cannot become one link, because the category and
+              the author inside it are links of their own.
 
-          {/* The underline appears where the click works. A row that answers to the cursor
-              along its whole width but only opens from the title promises a hit area it does
-              not have — and the row cannot become one link, because the category and the
-              author inside it are links of their own. */}
+              The sidebar keeps the cursor and drops the line: there the marker rides inside the
+              title, and a rule drawn under the words and under an icon alike is a mark in a
+              column that exists to be glanced at. */}
           <Link
             href={`/t/${topic.slug}`}
             className={cn(
-              "font-serif underline-offset-4 hover:underline",
-              compact ? "line-clamp-2 text-sm leading-snug" : "text-[1.0625rem] leading-snug",
+              "font-serif",
+              compact
+                ? "line-clamp-2 text-sm leading-snug"
+                : "text-[1.0625rem] leading-snug underline-offset-4 hover:underline",
               unread > 0 ? "font-semibold" : "font-medium"
             )}
           >
+            {/* In the sidebar the marker rides inside the title rather than standing beside
+                it. The column is seventeen rems wide, and an icon set as an item of its own
+                is the first thing to be pushed onto a line by itself, leaving a row that
+                opens with a lock and says what it is about only underneath. Set on the middle
+                it crosses the lowercase letters and never opens the line. */}
+            {compact && status ? (
+              <status.Icon
+                className={cn("mr-1.5 inline size-3.5 align-middle", status.tone)}
+                aria-label={status.label}
+              />
+            ) : null}
             {topic.title}
           </Link>
 

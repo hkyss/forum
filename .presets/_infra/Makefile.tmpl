@@ -131,7 +131,7 @@ be-audit: $(BE_AUDIT)
 # <<< preset
 
 # >>> preset:next
-.PHONY: next next-lint next-fmt next-fmt-check next-types next-test next-build next-audit
+.PHONY: next next-lint next-fmt next-fmt-check next-types next-test next-build next-audit next.mode
 next: next-lint next-fmt-check next-types next-test next-build
 
 next-lint:
@@ -149,13 +149,53 @@ next-types:
 next-test:
 	$(APP) 'cd /workspace/apps && npm test'
 
+# The dev server and the build write to the same `.next`, and a build landing
+# next to a live server corrupts the incremental state -- it presents as the
+# server exiting on its own. A separate build directory was tried and reverted:
+# next-env.d.ts imports the generated route map by path, so the second directory
+# only moves the collision into typecheck. The remaining honest guard is to
+# refuse rather than to produce that state.
+#
 # .env carries NODE_ENV=development for the dev server; a production build must
 # not inherit it or Next loads the development React into a production bundle.
+# A one-off container rather than `exec`, because the stack is down by then.
 next-build:
-	$(APP) 'cd /workspace/apps && NODE_ENV=production npm run build'
+	@if $(COMPOSE_CI) ps --services --filter status=running | grep -qx app; then \
+		echo 'next-build: the dev server is running and shares .next with the build.' >&2; \
+		echo '            Stop it first: devctl down' >&2; \
+		exit 1; \
+	fi
+	$(APP_RUN) 'cd /workspace/apps && NODE_ENV=production npm run build'
 
 next-audit:
 	$(APP_RUN) 'cd /workspace/apps && npm audit --audit-level=high'
+
+# Switch which of the two ways to run the app the stack starts into -- see
+# apps/.stack/start-app for what each one is. The mode is written to .env
+# because that is the file the app container reads its environment from; a
+# variable exported in this shell would never reach it.
+#
+# The build runs here, between the stop and the start, rather than inside the
+# container's start-up: a first build takes long enough that devctl would read
+# it as a service failing to come up. start-app still builds when it finds no
+# build, which covers the mode being set by hand.
+#
+# sed writing through a temporary file rather than `sed -i`, whose spelling
+# differs between GNU and BSD, and this target runs on the host.
+next.mode:
+	@case '$(to)' in \
+		dev|prod) ;; \
+		*) echo 'usage: make next.mode to=dev|prod' >&2; exit 1 ;; \
+	esac
+	devctl down || true
+	@if grep -q '^APP_MODE=' .env; then \
+		sed 's/^APP_MODE=.*/APP_MODE=$(to)/' .env > .env.next-mode && mv .env.next-mode .env; \
+	else \
+		printf 'APP_MODE=%s\n' '$(to)' >> .env; \
+	fi
+	@printf 'next.mode: APP_MODE=%s\n' '$(to)'
+	@if [ '$(to)' = prod ]; then $(MAKE) --no-print-directory next-build; fi
+	devctl up
 # <<< preset
 
 # >>> preset:legacy
@@ -250,6 +290,24 @@ go-types:
 
 go-test:
 	$(APP) 'cd /workspace/apps && go test ./...'
+# <<< preset
+
+# Build caches only: everything removed here is rebuilt from source on the next
+# start, so this stays safe to run whenever the app serves something staler than
+# the working tree. Dependencies are `reset-artifacts`, not this.
+.PHONY: clear-cache
+clear-cache:
+# >>> preset:next
+	rm -rf apps/.next apps/node_modules/.cache apps/tsconfig.tsbuildinfo
+# <<< preset
+# >>> preset:legacy
+	rm -rf apps/frontend/node_modules/.vite apps/public/theme/dist apps/.phpunit.result.cache apps/.phpunit.cache
+# <<< preset
+# >>> preset:laravel
+	rm -rf apps/.phpunit.result.cache apps/.phpunit.cache
+# <<< preset
+# >>> preset:go
+	$(APP_RUN) 'go clean -cache -testcache'
 # <<< preset
 
 .PHONY: reset-artifacts

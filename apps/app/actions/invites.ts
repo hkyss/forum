@@ -2,13 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { err, type ForumError } from "@/lib/errors";
 import {
   createInvite,
   resendInvite,
   revokeInvite,
   sendInviteLetter,
-  INVITE_MAX_USES,
-  type InviteRefusal
+  INVITE_MAX_USES
 } from "@/lib/invites";
 import { getViewer } from "@/lib/permissions";
 
@@ -16,7 +16,7 @@ import { getViewer } from "@/lib/permissions";
  * Actions carry the name of a refusal, not a sentence: the caller is a client
  * component with a message catalogue, and only it knows the reader's language.
  */
-type Result<T = object> = ({ ok: true } & T) | { ok: false; error: InviteRefusal };
+type Result<T = object> = ({ ok: true } & T) | { ok: false; error: ForumError };
 
 const createSchema = z.object({
   email: z.string().max(200).optional(),
@@ -28,7 +28,7 @@ export async function createInviteAction(
   input: unknown
 ): Promise<Result<{ code: string; url: string; sent: boolean }>> {
   const parsed = createSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "invalidInput" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const viewer = await getViewer();
   const result = await createInvite(viewer, parsed.data);
@@ -53,7 +53,7 @@ export async function createInviteAction(
 
 export async function revokeInviteAction(id: string): Promise<Result> {
   const parsed = z.string().uuid().safeParse(id);
-  if (!parsed.success) return { ok: false, error: "invalidInput" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const result = await revokeInvite(await getViewer(), parsed.data);
   if (!result.ok) return { ok: false, error: result.error };
@@ -65,7 +65,7 @@ export async function revokeInviteAction(id: string): Promise<Result> {
 
 export async function resendInviteAction(id: string): Promise<Result<{ email: string }>> {
   const parsed = z.string().uuid().safeParse(id);
-  if (!parsed.success) return { ok: false, error: "invalidInput" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const result = await resendInvite(await getViewer(), parsed.data);
   if (!result.ok) return { ok: false, error: result.error };

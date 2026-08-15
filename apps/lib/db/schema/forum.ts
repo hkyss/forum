@@ -109,7 +109,14 @@ export const topic = pgTable(
       .references(() => category.id, { onDelete: "restrict" }),
     authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
     title: text("title").notNull(),
+    /** The address of the topic: the beginning of the identifier, and nothing else. */
     slug: text("slug").notNull(),
+    /**
+     * The address this topic had while addresses were made of titles. Set once, by the
+     * migration that shortened them, and never written again — links from search engines and
+     * from other people's posts still arrive at it and have to lead somewhere.
+     */
+    formerSlug: text("former_slug"),
 
     state: contentStateEnum("state").notNull().default("visible"),
     moderationState: moderationStateEnum("moderation_state").notNull().default("approved"),
@@ -173,12 +180,18 @@ export const topic = pgTable(
   },
   (t) => [
     uniqueIndex("topics_slug_key").on(t.slug),
+    // Addresses were unique when they were titles, and a lookup by one has to stay a lookup
+    // for one row. Rows that never had an older address hold null, and nulls do not collide.
+    uniqueIndex("topics_former_slug_key").on(t.formerSlug),
     // The main index for a topic list: pinned on top, then by recency.
     index("topics_category_feed_idx").on(t.categoryId, t.state, t.isPinned, t.bumpedAt),
     index("topics_feed_idx").on(t.state, t.bumpedAt),
     // The "most discussed" sort: same leading columns as the feed, ordered by volume instead.
     index("topics_discussed_idx").on(t.state, t.isPinned, t.postsCount),
     index("topics_author_idx").on(t.authorId, t.createdAt),
+    // Reading a duplicate means following its pointer, and the semantic queries skip
+    // duplicates outright, so both want this column indexed.
+    index("topics_duplicate_of_idx").on(t.duplicateOfId),
     index("topics_search_idx").using("gin", t.searchVector),
     index("topics_title_trgm_idx").using("gin", sql`${t.title} gin_trgm_ops`)
   ]

@@ -11,13 +11,36 @@
  */
 export const FORUM_ERROR_KEYS = [
   "accessClosed",
+  "alreadyMember",
   "alreadyMerged",
   "alreadyReported",
+  "approvalsAreModeratorOnly",
+  /** Registration by approval: the account exists, the membership is not decided yet. */
+  "awaitingApproval",
   "badgeAlreadyHeld",
   "badgeNotFound",
   "badgesAwardedByAdmin",
   "badgesRemovedByAdmin",
   "bookmarkNotFound",
+  "botActionWrongTrigger",
+  "botConditionNeedsFlag",
+  "botConditionNeedsNumber",
+  "botConditionNeedsValues",
+  "botConditionWrongTrigger",
+  "botNameTooShort",
+  "botNeedsAction",
+  "botNeedsCondition",
+  "botNotFound",
+  "botOneVerdict",
+  /** A bot refused and had nothing of its own to say. */
+  "botRefused",
+  /**
+   * A bot refused in the admin's own words. The wording of this one reason is a parameter
+   * rather than a translation: an admin writes it in one language, and the catalogue's job is
+   * only to carry it through — see ADR 0008.
+   */
+  "botRefusedWithReason",
+  "botsAreAdminOnly",
   "bothHavePolls",
   "cannotDeletePost",
   "cannotEditPost",
@@ -44,13 +67,30 @@ export const FORUM_ERROR_KEYS = [
   "forbiddenWords",
   "imageUnreadable",
   "invalidData",
+  "invalidEmail",
   "invalidSubscription",
   "invalidValues",
-  "inviteRefused",
+  "inviteAlreadyRevoked",
+  "inviteCodeExpired",
+  "inviteCodeGenerationFailed",
+  "inviteCodeMissing",
+  "inviteCodeOtherEmail",
+  "inviteCodeRevoked",
+  "inviteCodeUnknown",
+  "inviteCodeUsed",
+  "inviteHasNoEmail",
+  "inviteNotActive",
+  "inviteNotFound",
+  "inviteNotYours",
+  "inviteQuotaSpent",
+  "invitesAreStaffOnly",
+  "invitesNeedVerifiedEmail",
   "leftConversation",
   "memberNotFound",
   "memberOrBadgeNotFound",
   "membersNotFound",
+  /** Registration by approval: they were looked at and turned away. */
+  "membershipDeclined",
   "messageEmpty",
   "messagesNeedVerifiedEmail",
   "mutedUntil",
@@ -60,6 +100,7 @@ export const FORUM_ERROR_KEYS = [
   "noDuplicateOfSelf",
   "noIgnoreSelf",
   "noIgnoreStaff",
+  "noInvitesWhileMuted",
   "noLinksForNewMembers",
   "noMergeIntoSelf",
   "noMessageToSelf",
@@ -96,10 +137,13 @@ export const FORUM_ERROR_KEYS = [
   "reportNotFound",
   "reportTargetMissing",
   "reportsAreModeratorOnly",
+  "requestNotFoundOrHandled",
   "sanctionsAreModeratorOnly",
   "settingsAreAdminOnly",
   "signInRequired",
   "signInToWrite",
+  /** Neither the name nor an address typed by hand left anything to transliterate. */
+  "slugNeedsLatin",
   "slugTaken",
   "solutionByAuthorOrModerator",
   "sourceMissingOrForbidden",
@@ -109,6 +153,7 @@ export const FORUM_ERROR_KEYS = [
   "titleTooLong",
   "titleTooShort",
   "tooManyChoices",
+  "tooManyInviteLetters",
   "tooManyMessages",
   "tooManyParticipants",
   "tooManyPosts",
@@ -133,12 +178,19 @@ export function err(key: ForumErrorKey, params?: Record<string, string | number>
 }
 
 /**
+ * Whether loose text is one of our reasons. Asked where the alternative is a real sentence
+ * rather than a key: sign-up carries a refusal through Better Auth, which also throws messages
+ * of its own, and only the ones named here may be looked up in the catalogue.
+ */
+export function isForumErrorKey(value: unknown): value is ForumErrorKey {
+  return typeof value === "string" && (FORUM_ERROR_KEYS as readonly string[]).includes(value);
+}
+
+/**
  * A key that arrived as loose text — from a zod message, say, where the schema names the
  * reason rather than wording it. Anything unrecognised becomes the generic refusal instead of
  * reaching a reader as a bare identifier.
  */
 export function toForumErrorKey(value: unknown): ForumErrorKey {
-  return (FORUM_ERROR_KEYS as readonly string[]).includes(value as string)
-    ? (value as ForumErrorKey)
-    : "invalidData";
+  return isForumErrorKey(value) ? value : "invalidData";
 }

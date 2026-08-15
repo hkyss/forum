@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { post, topic } from "@/lib/db/schema";
+import { requireForumAccess } from "@/lib/permissions";
 
 /**
  * A permanent link to a post by its identifier.
@@ -11,6 +12,10 @@ import { post, topic } from "@/lib/db/schema";
  * rearrangement and leads to wherever the post is now.
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // Which topic a post sits in is already something to tell only a reader: a closed forum
+  // would otherwise name its topics in the Location header of a link nobody may follow.
+  await requireForumAccess();
+
   const { id } = await params;
 
   if (!/^[0-9a-f-]{36}$/i.test(id)) {

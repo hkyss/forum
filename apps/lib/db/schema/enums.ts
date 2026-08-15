@@ -66,7 +66,27 @@ export const reportReasonEnum = pgEnum("report_reason", [
   "other"
 ]);
 
-export const reportStateEnum = pgEnum("report_state", ["open", "resolved", "rejected"]);
+/**
+ * A report from a watching bot is `observed`: it is kept so the admin can see what the bot
+ * would have caught, and it stays out of the moderator's queue.
+ */
+export const reportStateEnum = pgEnum("report_state", ["open", "resolved", "rejected", "observed"]);
+
+/** Off is silent, observing evaluates without acting, active acts. */
+export const botModeEnum = pgEnum("bot_mode", ["off", "observing", "active"]);
+
+/**
+ * What a bot listens for. Whether it runs inside the write path or in the worker follows from
+ * the trigger — see ADR 0008. A topic is not a trigger of its own: its first post is a post.
+ */
+export const botTriggerEnum = pgEnum("bot_trigger", [
+  /** A post's text is saved — published or edited. Synchronous, and may still refuse. */
+  "post_saving",
+  /** A post made it through. In the worker. */
+  "post_published",
+  /** A member filed a report. A bot's own report is deliberately not a trigger. */
+  "report_filed"
+]);
 
 /** A warning restricts nothing; a mute removes writing; a ban removes access. */
 export const sanctionEnum = pgEnum("sanction_kind", ["warning", "mute", "ban"]);
@@ -84,6 +104,30 @@ export const notificationTypeEnum = pgEnum("notification_type", [
   "badge",
   "report_resolved"
 ]);
+
+/**
+ * What a letter the forum sends is for. Deliberately not a database enum: a new kind of
+ * letter arrives together with the code that sends it, and adding one should not cost a
+ * migration.
+ */
+export const EMAIL_KINDS = [
+  "verification",
+  "password_reset",
+  "invite",
+  "notification",
+  "private_message",
+  "digest"
+] as const;
+
+export type EmailKind = (typeof EMAIL_KINDS)[number];
+
+/**
+ * queued — handed to the worker and not yet settled; blocked — sending is off, or the address
+ * is outside the allowlist; failed — the mail server refused it.
+ */
+export const EMAIL_STATES = ["queued", "sent", "blocked", "failed"] as const;
+
+export type EmailState = (typeof EMAIL_STATES)[number];
 
 export const badgeKindEnum = pgEnum("badge_kind", ["automatic", "manual"]);
 

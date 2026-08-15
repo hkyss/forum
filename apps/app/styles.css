@@ -39,6 +39,11 @@
   /* The reading column. Roughly 68 characters of Literata — long enough to hold an argument,
      short enough that the eye finds the next line without hunting. */
   --container-measure: 38rem;
+
+  /* The page. Every page stands between the same two vertical lines — a list of topics, a
+     profile, a form — and the header and the footer stand on them too. Nothing narrows itself:
+     a form that needs less width says so with its own grid, not with a narrower page. */
+  --container-page: 72rem;
 }
 
 /*
@@ -158,6 +163,15 @@
     font-size: 1.0625rem;
     line-height: 1.75;
     overflow-wrap: anywhere;
+  }
+
+  /* The post that opened the topic is what everything under it answers, so it is set one
+     step larger than the replies — but only where there is width to spend on it. On a phone
+     the column is narrow enough already. */
+  @media (min-width: 40rem) {
+    .prose-post-lead {
+      font-size: 1.1875rem;
+    }
   }
 
   /* The measure holds the words. Only what cannot be reflowed — code and tables — keeps the

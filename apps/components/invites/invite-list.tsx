@@ -8,6 +8,7 @@ import { useTransition } from "react";
 import { toast } from "sonner";
 import { resendInviteAction, revokeInviteAction } from "@/app/actions/invites";
 import { TimeAgo } from "@/components/forum/time-ago";
+import { useServerError } from "@/components/server-error";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, EmptyState } from "@/components/ui/card";
 import type { InviteState, InviteView } from "@/lib/invites";
@@ -52,6 +53,7 @@ export function InviteList({
 
 function InviteRow({ invite, showAuthor }: { invite: InviteView; showAuthor: boolean }) {
   const t = useTranslations("invites");
+  const serverError = useServerError();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
@@ -70,7 +72,7 @@ function InviteRow({ invite, showAuthor }: { invite: InviteView; showAuthor: boo
     startTransition(async () => {
       const result = await resendInviteAction(invite.id);
       if (!result.ok) {
-        toast.error(t(`errors.${result.error}`));
+        toast.error(serverError(result.error));
         return;
       }
       toast.success(t("letterSent", { email: result.email }));
@@ -81,7 +83,7 @@ function InviteRow({ invite, showAuthor }: { invite: InviteView; showAuthor: boo
     startTransition(async () => {
       const result = await revokeInviteAction(invite.id);
       if (!result.ok) {
-        toast.error(t(`errors.${result.error}`));
+        toast.error(serverError(result.error));
         return;
       }
       toast.success(t("actions.revoked"));

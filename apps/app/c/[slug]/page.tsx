@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { Breadcrumbs } from "@/components/forum/breadcrumbs";
 import { CategoryCard } from "@/components/forum/category-card";
 import { Pagination } from "@/components/forum/pagination";
 import { SectionHeading } from "@/components/forum/section-heading";
@@ -10,7 +11,7 @@ import { TopicRow } from "@/components/forum/topic-row";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/card";
 import { getCategoryBySlug, listTopics } from "@/lib/forum/queries";
-import { canCreateTopic, getViewer } from "@/lib/permissions";
+import { canCreateTopic, getViewer, requireForumAccess } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -34,12 +35,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function CategoryPage({ params, searchParams }: Props) {
   const { slug } = await params;
   const { page: pageParam, sort } = await searchParams;
-  const viewer = await getViewer();
-  const [t, nav, cat] = await Promise.all([
-    getTranslations("forum"),
-    getTranslations("nav"),
-    getTranslations("category")
-  ]);
+  const viewer = await requireForumAccess();
+  const [t, cat] = await Promise.all([getTranslations("forum"), getTranslations("category")]);
 
   const category = await getCategoryBySlug(viewer, slug);
   if (!category) notFound();
@@ -68,13 +65,14 @@ export default async function CategoryPage({ params, searchParams }: Props) {
     <div className="space-y-8">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-5">
         <div>
-          <nav className="text-xs text-muted-foreground">
-            <Link href="/" className="underline-offset-4 hover:text-foreground hover:underline">
-              {nav("home")}
-            </Link>
-            <span aria-hidden> / </span>
-            <span>{category.name}</span>
-          </nav>
+          <Breadcrumbs
+            trail={
+              category.parent
+                ? [{ label: category.parent.name, href: `/c/${category.parent.slug}` }]
+                : []
+            }
+            current={category.name}
+          />
           <h1 className="mt-2 font-serif text-2xl leading-tight font-semibold tracking-tight">
             {category.name}
           </h1>

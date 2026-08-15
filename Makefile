@@ -15,7 +15,7 @@ TOOLS := TOOLS_UID=$$(id -u) TOOLS_GID=$$(id -g) $(COMPOSE_CI) --profile tools r
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env deps verify qa fix fmt fmt-check lint types test skeleton.smoke skeleton.init skeleton.info skeleton.presets skeleton.update skeleton.preset audit reset queue
+.PHONY: help setup env deps verify qa fix fmt fmt-check lint types test skeleton.smoke skeleton.init skeleton.info skeleton.presets skeleton.update skeleton.preset audit cache.clear reset queue
 
 help:
 	@printf '%s\n' 'Lifecycle is owned by devctl:'
@@ -35,12 +35,14 @@ help:
 	@printf '  %-24s %s\n' 'devctl make skeleton.smoke' 'Validate devctl, env, and Compose contracts'
 	@printf '  %-24s %s\n' 'devctl make skeleton.update to=<tag>' 'Pull skeleton improvements into this project'
 	@printf '  %-24s %s\n' 'devctl make audit' 'Run security audits where configured'
+	@printf '  %-24s %s\n' 'make cache.clear' 'Drop the build caches and restart the stack'
 	@printf '  %-24s %s\n' 'make queue' 'Run the opt-in queue worker for the active preset'
 	@printf '  %-24s %s\n' 'make reset' 'Stop the stack and remove dependency artifacts'
 	@printf '\n%s\n' 'Scopes (available once a preset is installed):'
 	@printf '  %-24s %s\n' 'make fe' 'Run all frontend checks'
 	@printf '  %-24s %s\n' 'make be' 'Run all backend checks'
 	@printf '  %-24s %s\n' 'make next' 'Run all Next preset checks'
+	@printf '  %-24s %s\n' 'make next.mode to=prod' 'Run the Next app from a build instead of the dev server'
 	@printf '  %-24s %s\n' 'make legacy-fe' 'Run all legacy frontend checks'
 	@printf '  %-24s %s\n' 'make laravel' 'Run all Laravel-style PHP checks'
 	@printf '  %-24s %s\n' 'make legacy' 'Run all legacy PHP checks'
@@ -93,6 +95,14 @@ skeleton.update:
 	$(TOOLS) 'python scripts/update-skeleton.py $(if $(to),--to $(to),)$(if $(dry), --dry-run,)'
 
 audit: $(AUDIT_SCOPES)
+
+# A dev server rewrites its cache for as long as it runs, so emptying the
+# directory under a live process is itself a way to end up serving half a
+# bundle. Stop first, clear, then start into a cold cache.
+cache.clear:
+	devctl down || true
+	@test -f .make/active.mk && $(MAKE) --no-print-directory clear-cache || true
+	devctl up
 
 reset:
 	devctl down || true

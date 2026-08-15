@@ -5,12 +5,14 @@ import {
   canCreateTopic,
   canEditPost,
   canMarkSolution,
+  canReadForum,
   canReply,
   canWriteAtAll,
   GUEST,
   isModeratorOf,
   rolesUpTo,
   silenceReason,
+  type Membership,
   type Viewer
 } from "./permissions";
 import type { Role } from "./db/schema";
@@ -38,12 +40,14 @@ function member(overrides: Partial<CurrentUser> = {}): CurrentUser {
 function viewer(
   role: Role,
   overrides: Partial<CurrentUser> = {},
-  moderated: string[] = []
+  moderated: string[] = [],
+  membership: Membership = null
 ): Viewer {
   return {
     user: member({ role, ...overrides }),
     role,
-    moderatedCategoryIds: moderated
+    moderatedCategoryIds: moderated,
+    membership
   };
 }
 
@@ -88,6 +92,23 @@ describe("who may write at all", () => {
     expect(silenceReason(v)?.key).toBe("confirmEmailToWrite");
   });
 
+  it("a member whose membership is still in the queue may not", () => {
+    const v = viewer("member", {}, [], "pending");
+    expect(canWriteAtAll(v)).toBe(false);
+    expect(silenceReason(v)?.key).toBe("awaitingApproval");
+  });
+
+  it("a member who was turned away may not, and is told so rather than left waiting", () => {
+    const v = viewer("member", {}, [], "rejected");
+    expect(canWriteAtAll(v)).toBe(false);
+    expect(silenceReason(v)?.key).toBe("membershipDeclined");
+  });
+
+  it("names the confirmation first: it is the half the applicant can finish alone", () => {
+    const v = viewer("member", { emailVerified: false }, [], "pending");
+    expect(silenceReason(v)?.key).toBe("confirmEmailToWrite");
+  });
+
   it("a muted member may not until the deadline passes", () => {
     const muted = viewer("member", { mutedUntil: new Date(Date.now() + 3600_000) });
     expect(canWriteAtAll(muted)).toBe(false);
@@ -95,6 +116,35 @@ describe("who may write at all", () => {
     const expired = viewer("member", { mutedUntil: new Date(Date.now() - 3600_000) });
     expect(canWriteAtAll(expired)).toBe(true);
     expect(silenceReason(expired)).toBeNull();
+  });
+});
+
+describe("a forum closed to guests", () => {
+  const open = { membersOnly: false };
+  const closed = { membersOnly: true };
+
+  it("lets everyone in while it is open", () => {
+    expect(canReadForum(GUEST, open)).toBe(true);
+    expect(canReadForum(viewer("member"), open)).toBe(true);
+  });
+
+  it("turns a guest away from all of it, not from the home page alone", () => {
+    expect(canReadForum(GUEST, closed)).toBe(false);
+  });
+
+  it("keeps its members inside", () => {
+    expect(canReadForum(viewer("member"), closed)).toBe(true);
+    expect(canReadForum(viewer("member", {}, [], "pending"), closed)).toBe(true);
+  });
+
+  it("counts a banned member as a guest, as every other gate does", () => {
+    const banned: Viewer = {
+      user: member({ banned: true }),
+      role: "guest",
+      moderatedCategoryIds: [],
+      membership: null
+    };
+    expect(canReadForum(banned, closed)).toBe(false);
   });
 });
 

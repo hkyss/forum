@@ -1,6 +1,6 @@
 import { Award, CalendarDays, Globe, MapPin, MessageSquare } from "lucide-react";
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TimeAgo } from "@/components/forum/time-ago";
@@ -9,7 +9,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { ignoredBy } from "@/lib/messaging/queries";
 import { Alert, Badge, Card, EmptyState } from "@/components/ui/card";
 import { getProfile, recentActivity } from "@/lib/forum/profile";
-import { getViewer } from "@/lib/permissions";
+import { requireForumAccess } from "@/lib/permissions";
 import { truncate } from "@/lib/utils";
 
 type Props = { params: Promise<{ username: string }> };
@@ -28,15 +28,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function ProfilePage({ params }: Props) {
-  const [t, nav, forum, members, roles] = await Promise.all([
+  const [t, nav, forum, members, roles, format] = await Promise.all([
     getTranslations("profile"),
     getTranslations("nav"),
     getTranslations("forum"),
     getTranslations("members"),
-    getTranslations("roles")
+    getTranslations("roles"),
+    getFormatter()
   ]);
   const { username } = await params;
-  const viewer = await getViewer();
+  const viewer = await requireForumAccess();
 
   const profile = await getProfile(username);
   if (!profile) notFound();
@@ -115,7 +116,7 @@ export default async function ProfilePage({ params }: Props) {
           ).map(([label, value]) => (
             <div key={label}>
               <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="text-lg font-semibold">{value.toLocaleString("ru")}</dd>
+              <dd className="text-lg font-semibold">{format.number(value)}</dd>
             </div>
           ))}
         </dl>

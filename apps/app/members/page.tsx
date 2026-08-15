@@ -8,8 +8,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Badge, EmptyState } from "@/components/ui/card";
 import { db } from "@/lib/db";
 import { user } from "@/lib/db/schema";
-import { getViewer } from "@/lib/permissions";
-import { getSettings } from "@/lib/settings";
+import { requireForumAccess } from "@/lib/permissions";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("nav");
@@ -17,18 +16,12 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function MembersPage() {
-  const [viewer, settings, t, nav, roles] = await Promise.all([
-    getViewer(),
-    getSettings(),
+  const [, t, nav, roles] = await Promise.all([
+    requireForumAccess(),
     getTranslations("members"),
     getTranslations("nav"),
     getTranslations("roles")
   ]);
-
-  // A members-only forum does not show the member list to outsiders.
-  if (settings.membersOnly && !viewer.user) {
-    return <EmptyState title={t("listClosed")} description={t("listClosedHint")} />;
-  }
 
   const members = await db
     .select({

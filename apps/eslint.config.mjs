@@ -38,6 +38,7 @@ export default tseslint.config(
       globals: {
         self: "readonly",
         clients: "readonly",
+        caches: "readonly",
         URL: "readonly",
         fetch: "readonly"
       }

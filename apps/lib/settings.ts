@@ -60,7 +60,24 @@ export const settingsSchema = z.object({
   reputationPerSolution: z.number().int().default(15),
   reputationPerTopic: z.number().int().default(2),
 
-  digestEnabled: z.boolean().default(true)
+  digestEnabled: z.boolean().default(true),
+
+  /**
+   * The main switch for outgoing mail. Off means nothing leaves the forum — not verification,
+   * not notifications, not the digest. What was suppressed still reaches the email log, so a
+   * forum with mail off can still be asked what it would have sent.
+   */
+  emailEnabled: z.boolean().default(true),
+
+  /**
+   * The addresses the forum may write to. Empty means everyone, which is the ordinary state of
+   * a live forum; a filled list belongs to a copy under development, where mail must reach the
+   * team and no one else. An entry is a whole address, or a domain written as `@example.com`.
+   */
+  emailAllowlist: z
+    .array(z.string())
+    .default([])
+    .transform((list) => list.map((entry) => entry.trim().toLowerCase()).filter(Boolean))
 });
 
 export type Settings = z.infer<typeof settingsSchema>;

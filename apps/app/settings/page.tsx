@@ -2,11 +2,13 @@ import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { PageHeading } from "@/components/forum/page-heading";
 import { ProfileForm } from "@/components/settings/profile-form";
 import { AvatarUpload } from "@/components/settings/avatar-upload";
 import { MailForm } from "@/components/settings/mail-form";
 import { PushForm } from "@/components/settings/push-form";
-import { Card, Separator } from "@/components/ui/card";
+import { Separator } from "@/components/ui/card";
+import { FormSection } from "@/components/ui/form-layout";
 import { db } from "@/lib/db";
 import { digestPreference, notificationPreference, user } from "@/lib/db/schema";
 import { env, pushEnabled } from "@/lib/env";
@@ -43,51 +45,51 @@ export default async function SettingsPage() {
     .limit(1);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <h1 className="font-serif text-2xl font-semibold tracking-tight">{nav("settings")}</h1>
+    <div>
+      <PageHeading title={nav("settings")} />
 
-      <Card className="space-y-5 p-5">
-        <AvatarUpload name={me.name} image={me.image} />
+      <div>
+        <FormSection title={t("sections.profile")} description={t("sections.profileHint")}>
+          <AvatarUpload name={me.name} image={me.image} />
 
-        <Separator />
+          <Separator />
 
-        <ProfileForm
-          profile={{
-            name: me.name,
-            username: me.username,
-            bio: me.bio ?? "",
-            website: me.website ?? "",
-            location: me.location ?? "",
-            signature: me.signature ?? "",
-            locale: me.locale === "ru" ? "ru" : "en",
-            timezone: me.timezone
-          }}
-        />
-      </Card>
+          <ProfileForm
+            profile={{
+              name: me.name,
+              username: me.username,
+              bio: me.bio ?? "",
+              website: me.website ?? "",
+              location: me.location ?? "",
+              signature: me.signature ?? "",
+              locale: me.locale === "ru" ? "ru" : "en",
+              timezone: me.timezone
+            }}
+          />
+        </FormSection>
 
-      <Card className="p-5">
-        <h2 className="text-sm font-medium">{t("mail")}</h2>
-        <p className="mt-1 mb-4 text-xs text-muted-foreground">
-          {t("writesTo", { email: me.email })}
-        </p>
+        <FormSection
+          title={t("sections.notifications")}
+          description={t("writesTo", { email: me.email })}
+        >
+          <MailForm
+            preferences={{
+              emailNotifications: mailPreference?.email ?? true,
+              digestEnabled: digest?.enabled ?? true,
+              digestFrequency: digest?.frequency === "daily" ? "daily" : "weekly"
+            }}
+          />
 
-        <MailForm
-          preferences={{
-            emailNotifications: mailPreference?.email ?? true,
-            digestEnabled: digest?.enabled ?? true,
-            digestFrequency: digest?.frequency === "daily" ? "daily" : "weekly"
-          }}
-        />
-
-        {/* An installation with no VAPID keys has no push channel at all, and a switch that
-            cannot do anything is worse than no switch. */}
-        {pushEnabled() ? (
-          <>
-            <Separator className="my-5" />
-            <PushForm vapidPublicKey={env().VAPID_PUBLIC_KEY as string} />
-          </>
-        ) : null}
-      </Card>
+          {/* An installation with no VAPID keys has no push channel at all, and a switch that
+              cannot do anything is worse than no switch. */}
+          {pushEnabled() ? (
+            <>
+              <Separator />
+              <PushForm vapidPublicKey={env().VAPID_PUBLIC_KEY as string} />
+            </>
+          ) : null}
+        </FormSection>
+      </div>
     </div>
   );
 }

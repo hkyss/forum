@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createInviteAction } from "@/app/actions/invites";
+import { useServerError } from "@/components/server-error";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
@@ -24,6 +25,7 @@ export function InviteForm({
   defaultExpiryDays: number;
 }) {
   const t = useTranslations("invites");
+  const serverError = useServerError();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [uses, setUses] = useState(1);
@@ -43,7 +45,7 @@ export function InviteForm({
       });
 
       if (!result.ok) {
-        setError(t(`errors.${result.error}`));
+        setError(serverError(result.error));
         return;
       }
 

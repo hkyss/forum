@@ -153,9 +153,16 @@ async function checkParent(parentId: string | null, selfId?: string): Promise<Fo
   return null;
 }
 
-async function uniqueSlug(candidate: string, selfId?: string): Promise<string | null> {
+/**
+ * The address of a category: from what the admin typed, or from the name when that field was
+ * left empty. It fails in two ways, and they ask different things of the admin — an address
+ * someone else already holds has to be replaced, while a name that leaves nothing to transliterate
+ * has to be given an address by hand. One refusal for both would send them looking for a
+ * duplicate that does not exist.
+ */
+async function uniqueSlug(candidate: string, selfId?: string): Promise<WriteResult<string>> {
   const slug = slugify(candidate, 50);
-  if (!slug) return null;
+  if (!slug) return { ok: false, error: err("slugNeedsLatin") };
 
   const [taken] = await db
     .select({ id: category.id })
@@ -163,7 +170,7 @@ async function uniqueSlug(candidate: string, selfId?: string): Promise<string | 
     .where(selfId ? and(eq(category.slug, slug), ne(category.id, selfId)) : eq(category.slug, slug))
     .limit(1);
 
-  return taken ? null : slug;
+  return taken ? { ok: false, error: err("slugTaken") } : { ok: true, value: slug };
 }
 
 export async function createCategory(
@@ -178,8 +185,9 @@ export async function createCategory(
   const name = input.name.trim();
   if (name.length < 2) return { ok: false, error: err("nameTooShort") };
 
-  const slug = await uniqueSlug(input.slug?.trim() || name, undefined);
-  if (!slug) return { ok: false, error: err("slugTaken") };
+  const address = await uniqueSlug(input.slug?.trim() || name, undefined);
+  if (!address.ok) return address;
+  const slug = address.value;
 
   const roles = {
     minRoleRead: input.minRoleRead ?? "guest",
@@ -249,8 +257,9 @@ export async function updateCategory(
   const name = input.name.trim();
   if (name.length < 2) return { ok: false, error: err("nameTooShort") };
 
-  const slug = await uniqueSlug(input.slug?.trim() || existing.slug, id);
-  if (!slug) return { ok: false, error: err("slugTaken") };
+  const address = await uniqueSlug(input.slug?.trim() || existing.slug, id);
+  if (!address.ok) return address;
+  const slug = address.value;
 
   const roles = {
     minRoleRead: input.minRoleRead ?? existing.minRoleRead,

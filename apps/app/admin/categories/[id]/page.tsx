@@ -30,16 +30,16 @@ export default async function AdminCategoryPage({ params }: Props) {
     .map((candidate) => ({ id: candidate.id, name: candidate.name }));
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <Link
-        href="/admin/categories"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-3.5" /> {t("allCategories")}
-      </Link>
-
+    <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold">{item.name}</h1>
+        <Link
+          href="/admin/categories"
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-3.5" /> {t("allCategories")}
+        </Link>
+
+        <h1 className="mt-2 text-xl font-semibold">{item.name}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           <Link href={`/c/${item.slug}`} className="hover:text-foreground">
             /c/{item.slug}
@@ -49,16 +49,20 @@ export default async function AdminCategoryPage({ params }: Props) {
         </p>
       </div>
 
-      <Card className="p-5">
-        <CategoryEdit category={item} parents={parents} />
-      </Card>
+      {/* The category itself and the people who keep it stand side by side: they are edited in
+          the same sitting, and neither is long enough to fill the page alone. */}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,32rem)_minmax(0,24rem)]">
+        <Card className="p-5">
+          <CategoryEdit category={item} parents={parents} />
+        </Card>
 
-      <Card className="p-5">
-        <h2 className="text-sm font-medium">{t("categoryModerators")}</h2>
-        <p className="mt-1 text-xs text-muted-foreground">{t("categoryModeratorsHint")}</p>
+        <Card className="p-5">
+          <h2 className="text-sm font-medium">{t("categoryModerators")}</h2>
+          <p className="mt-1 text-xs text-muted-foreground">{t("categoryModeratorsHint")}</p>
 
-        <CategoryModerators categoryId={item.id} moderators={item.moderators} />
-      </Card>
+          <CategoryModerators categoryId={item.id} moderators={item.moderators} />
+        </Card>
+      </div>
     </div>
   );
 }

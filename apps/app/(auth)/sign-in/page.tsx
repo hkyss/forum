@@ -28,8 +28,8 @@ export default async function SignInPage({
 
   return (
     <Card className="p-6">
+      {/* The name of the forum is on the page already, beside the card. */}
       <h1 className="font-serif text-xl font-semibold tracking-tight">{t("signInHeading")}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">{settings.forumName}</p>
 
       <SignInForm nextUrl={next ?? "/"} />
 

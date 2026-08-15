@@ -1,4 +1,4 @@
-import { FolderTree, Settings2, Ticket } from "lucide-react";
+import { Bot, FolderTree, Mail, Settings2, Ticket } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -25,8 +25,14 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         <Link href="/admin/categories" className={TAB}>
           <FolderTree className="size-4" /> {t("categories")}
         </Link>
+        <Link href="/admin/bots" className={TAB}>
+          <Bot className="size-4" /> {t("bots")}
+        </Link>
         <Link href="/admin/invites" className={TAB}>
           <Ticket className="size-4" /> {t("invites")}
+        </Link>
+        <Link href="/admin/email" className={TAB}>
+          <Mail className="size-4" /> {t("email")}
         </Link>
       </nav>
 

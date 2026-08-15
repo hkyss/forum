@@ -10,6 +10,8 @@ import {
   toggleBookmarkAction,
   toggleReactionAction
 } from "@/app/actions/interactions";
+import { quotePostAction } from "@/app/actions/forum";
+import { useComposer } from "@/components/forum/reply-composer";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -41,7 +43,7 @@ export function PostActions({
   canReply,
   canMarkSolution,
   isSolution,
-  onQuote
+  signedIn
 }: {
   postId: string;
   topicSlug: string;
@@ -51,11 +53,14 @@ export function PostActions({
   canReply: boolean;
   canMarkSolution: boolean;
   isSolution: boolean;
-  onQuote?: () => void;
+  /** A guest gets the row without its buttons — see the branch below. */
+  signedIn: boolean;
 }) {
   const t = useTranslations("forum");
+  const common = useTranslations("common");
   const serverError = useServerError();
   const reactionName = useTranslations("reactions");
+  const composer = useComposer();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [reactions, setReactions] = useState(counts);
@@ -111,6 +116,48 @@ export function PostActions({
     });
   }
 
+  /**
+   * Answering a post does two things at once: it points the reply at this post, so the topic
+   * can later show what it answers, and it carries the text along into the editor.
+   */
+  function quote() {
+    startTransition(async () => {
+      const result = await quotePostAction({ postId });
+      if (!result.ok) {
+        toast.error(serverError(result.error));
+        return;
+      }
+
+      composer?.answer({ postId, author: result.author ?? common("deletedMember") }, result.body);
+    });
+  }
+
+  /**
+   * What a guest may see and what a guest may do are two different lists. The reactions a post
+   * collected are part of the post and stay on screen; every control that would ask the server
+   * to change something goes away, because an offer that answers "sign in first" is not an
+   * offer. The topic already hides Subscribe and Report from a guest — the posts do the same
+   * now.
+   */
+  if (!signedIn) {
+    return (
+      <>
+        {reactions
+          .filter((item) => item.count > 0)
+          .map((item) => (
+            <span
+              key={item.kind}
+              title={reactionName(item.kind)}
+              className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs"
+            >
+              <span>{REACTIONS.find((r) => r.kind === item.kind)?.emoji}</span>
+              {item.count}
+            </span>
+          ))}
+      </>
+    );
+  }
+
   return (
     <>
       {reactions
@@ -158,8 +205,8 @@ export function PostActions({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {canReply && onQuote ? (
-        <Button variant="ghost" size="sm" className="h-7" onClick={onQuote}>
+      {canReply && composer ? (
+        <Button variant="ghost" size="sm" className="h-7" onClick={quote} disabled={pending}>
           <Quote /> {t("quote")}
         </Button>
       ) : null}

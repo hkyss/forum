@@ -145,6 +145,7 @@ export function NewTopicForm({
         label={mode === "qa" ? t("question") : t("title")}
         htmlFor="title"
         hint={mode === "qa" ? t("questionHint") : undefined}
+        required
       >
         <Input
           id="title"
@@ -177,7 +178,7 @@ export function NewTopicForm({
         </Alert>
       ) : null}
 
-      <Field label={t("body")} htmlFor="body" error={error ?? undefined}>
+      <Field label={t("body")} htmlFor="body" error={error ?? undefined} required>
         <MarkdownEditor
           id="body"
           value={body}

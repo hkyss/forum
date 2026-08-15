@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { InviteForm } from "@/components/invites/invite-form";
 import { InviteList } from "@/components/invites/invite-list";
-import { Alert, Card } from "@/components/ui/card";
+import { Alert } from "@/components/ui/card";
+import { FormSection } from "@/components/ui/form-layout";
 import { listInvites } from "@/lib/invites";
 import { getViewer } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
@@ -30,23 +31,27 @@ export default async function AdminInvitesPage() {
   ]);
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="flex items-center gap-2 text-xl font-semibold">
-          <Ticket className="size-5" /> {t("adminTitle")}
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t("adminSubtitle")}</p>
+    <div>
+      <div className="space-y-4">
+        <div>
+          <h1 className="flex items-center gap-2 text-xl font-semibold">
+            <Ticket className="size-5" /> {t("adminTitle")}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t("adminSubtitle")}</p>
+        </div>
+
+        {settings.registrationMode !== "invite" ? (
+          <Alert tone="warning">{t("adminModeHint")}</Alert>
+        ) : null}
       </div>
 
-      {settings.registrationMode !== "invite" ? (
-        <Alert tone="warning">{t("adminModeHint")}</Alert>
-      ) : null}
-
-      <Card className="p-5">
+      <FormSection title={t("form.title")}>
         <InviteForm staff defaultExpiryDays={settings.inviteExpiryDays} />
-      </Card>
+      </FormSection>
 
-      <InviteList invites={invites} showAuthor />
+      <div className="border-t border-border pt-8">
+        <InviteList invites={invites} showAuthor />
+      </div>
     </div>
   );
 }

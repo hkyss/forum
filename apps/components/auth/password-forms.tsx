@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
-import { Field, Input } from "@/components/ui/input";
+import { Field, Input, PasswordInput } from "@/components/ui/input";
 import { authClient } from "@/lib/auth/client";
 
 export function ForgotPasswordForm() {
@@ -34,7 +34,7 @@ export function ForgotPasswordForm() {
 
   return (
     <form onSubmit={submit} className="mt-5 space-y-4">
-      <Field label={t("email")} htmlFor="email">
+      <Field label={t("email")} htmlFor="email" required>
         <Input
           id="email"
           type="email"
@@ -85,10 +85,9 @@ export function ResetPasswordForm({ token }: { token: string }) {
     <form onSubmit={submit} className="mt-5 space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <Field label={t("newPassword")} htmlFor="password" hint={t("passwordHint")}>
-        <Input
+      <Field label={t("newPassword")} htmlFor="password" hint={t("passwordHint")} required>
+        <PasswordInput
           id="password"
-          type="password"
           required
           minLength={8}
           autoComplete="new-password"
@@ -97,10 +96,9 @@ export function ResetPasswordForm({ token }: { token: string }) {
         />
       </Field>
 
-      <Field label={t("passwordAgain")} htmlFor="repeat">
-        <Input
+      <Field label={t("passwordAgain")} htmlFor="repeat" required>
+        <PasswordInput
           id="repeat"
-          type="password"
           required
           autoComplete="new-password"
           value={repeat}

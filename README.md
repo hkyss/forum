@@ -49,6 +49,14 @@ entry in the same transaction as the change itself.
 in-app notifications over a stream, mail for what matters and Web Push. Emoji reactions with
 no downvotes, reputation and badges.
 
+**Mail.** Every letter the forum writes is written down: what it was for, whom it went to and
+how it ended — queued, sent, refused by the mail server, or stopped on the way out. Two
+controls stand over the whole channel: sending can be turned off entirely, and an allowlist can
+name the addresses the forum may write to — empty by default, which means everyone. Both are
+checked twice, when a letter is queued and again before it leaves, so turning sending off stops
+what is already in the queue. A stopped letter still reaches the log, so a forum with its mail
+off can be asked what it would have sent.
+
 **Private exchange.** Conversations between two people or more, outside the categories and
 outside moderation's view. An ignore is one-sided and placed by the member themselves: the
 ignored person can neither start a new conversation nor add to an old one — unlike a ban,
@@ -127,11 +135,28 @@ devctl make qa        # the same plus a dependency audit
 
 Run a production build locally only with the dev server stopped: both write to `.next`, and
 building against a live server wrecks Turbopack's incremental state — which looks like "the
-application stopped by itself".
+application stopped by itself". The target refuses to start while the stack is up rather than
+leave that state behind, so the two steps are in this order:
 
 ```bash
 devctl down
-devctl exec --service app -- sh -lc 'cd /workspace/apps && NODE_ENV=production NEXT_OUTPUT=standalone npm run build'
+make next-build
+```
+
+It builds in a one-off container, which is what makes it work with the stack down — `devctl
+exec` needs a running one. To reproduce the build that goes into the production image, pass
+its output mode:
+
+```bash
+docker compose --env-file .env -f .docker/compose.yml --profile app run --rm app \
+  sh -lc 'cd /workspace/apps && NODE_ENV=production NEXT_OUTPUT=standalone npm run build'
+```
+
+When that state is already spoiled — a page arrives without its styles, a chunk 404s, an edit
+changes nothing on screen — throw the cache away and let the stack come back up cold:
+
+```bash
+make cache.clear
 ```
 
 Unit tests cover Markdown sanitisation and the access rules; integration tests hit a real

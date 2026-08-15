@@ -12,9 +12,9 @@ import {
   INVITE_GROUPS,
   INVITE_GROUP_SIZE,
   INVITE_MAX_USES,
-  normalizeInviteCode,
-  type InviteRefusal
+  normalizeInviteCode
 } from "./code";
+import { err, type ForumError, type ForumErrorKey } from "../errors";
 import type { Viewer } from "../permissions";
 
 /**
@@ -29,9 +29,8 @@ import type { Viewer } from "../permissions";
  */
 
 export { INVITE_MAX_USES, normalizeInviteCode } from "./code";
-export type { InviteRefusal } from "./code";
 
-export type InviteResult<T> = { ok: true; value: T } | { ok: false; error: InviteRefusal };
+export type InviteResult<T> = { ok: true; value: T } | { ok: false; error: ForumError };
 
 export type InviteState = "active" | "used" | "expired" | "revoked";
 
@@ -98,7 +97,7 @@ function liveInvite() {
 }
 
 export type InviteAllowance =
-  { allowed: true; left: number | null } | { allowed: false; reason: InviteRefusal };
+  { allowed: true; left: number | null } | { allowed: false; reason: ForumError };
 
 /**
  * Whether this member may bring in one more. `left: null` means uncounted:
@@ -107,13 +106,13 @@ export type InviteAllowance =
 export async function inviteAllowance(viewer: Viewer): Promise<InviteAllowance> {
   const person = viewer.user;
   if (!person || viewer.role === "guest") {
-    return { allowed: false, reason: "signInRequired" };
+    return { allowed: false, reason: err("signInRequired") };
   }
   if (!person.emailVerified) {
-    return { allowed: false, reason: "verifyEmail" };
+    return { allowed: false, reason: err("invitesNeedVerifiedEmail") };
   }
   if (person.mutedUntil && person.mutedUntil.getTime() > Date.now()) {
-    return { allowed: false, reason: "muted" };
+    return { allowed: false, reason: err("noInvitesWhileMuted") };
   }
 
   if (viewer.role === "moderator" || viewer.role === "admin") {
@@ -122,7 +121,7 @@ export async function inviteAllowance(viewer: Viewer): Promise<InviteAllowance> 
 
   const settings = await getSettings();
   if (settings.memberInviteQuota === 0) {
-    return { allowed: false, reason: "staffOnly" };
+    return { allowed: false, reason: err("invitesAreStaffOnly") };
   }
 
   const [live] = await db
@@ -131,7 +130,7 @@ export async function inviteAllowance(viewer: Viewer): Promise<InviteAllowance> 
     .where(and(eq(invite.createdById, person.id), liveInvite()));
 
   const left = settings.memberInviteQuota - (live?.value ?? 0);
-  return left > 0 ? { allowed: true, left } : { allowed: false, reason: "quotaSpent" };
+  return left > 0 ? { allowed: true, left } : { allowed: false, reason: err("inviteQuotaSpent") };
 }
 
 export async function createInvite(
@@ -141,7 +140,7 @@ export async function createInvite(
   const person = viewer.user;
   const allowance = await inviteAllowance(viewer);
   if (!allowance.allowed) return { ok: false, error: allowance.reason };
-  if (!person) return { ok: false, error: "signInRequired" };
+  if (!person) return { ok: false, error: err("signInRequired") };
 
   const settings = await getSettings();
   const staff = viewer.role === "moderator" || viewer.role === "admin";
@@ -156,7 +155,7 @@ export async function createInvite(
   const email = input.email?.trim().toLowerCase() || null;
   if (email) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-      return { ok: false, error: "invalidEmail" };
+      return { ok: false, error: err("invalidEmail") };
     }
 
     const [existing] = await db
@@ -164,7 +163,7 @@ export async function createInvite(
       .from(user)
       .where(sql`lower(${user.email}) = ${email}`)
       .limit(1);
-    if (existing) return { ok: false, error: "alreadyMember" };
+    if (existing) return { ok: false, error: err("alreadyMember") };
   }
 
   // The code is unique by index, so the rarest of collisions is not an error
@@ -195,7 +194,7 @@ export async function createInvite(
     };
   }
 
-  return { ok: false, error: "generateFailed" };
+  return { ok: false, error: err("inviteCodeGenerationFailed") };
 }
 
 /**
@@ -207,14 +206,14 @@ export async function revokeInvite(
   id: string
 ): Promise<InviteResult<{ id: string }>> {
   const person = viewer.user;
-  if (!person || viewer.role === "guest") return { ok: false, error: "signInRequired" };
+  if (!person || viewer.role === "guest") return { ok: false, error: err("signInRequired") };
 
   const [row] = await db.select().from(invite).where(eq(invite.id, id)).limit(1);
-  if (!row) return { ok: false, error: "notFound" };
+  if (!row) return { ok: false, error: err("inviteNotFound") };
 
   const mine = row.createdById === person.id;
-  if (!mine && viewer.role !== "admin") return { ok: false, error: "notYours" };
-  if (row.revokedAt) return { ok: false, error: "alreadyRevoked" };
+  if (!mine && viewer.role !== "admin") return { ok: false, error: err("inviteNotYours") };
+  if (row.revokedAt) return { ok: false, error: err("inviteAlreadyRevoked") };
 
   await db.update(invite).set({ revokedAt: new Date() }).where(eq(invite.id, id));
 
@@ -240,20 +239,20 @@ export async function resendInvite(
   id: string
 ): Promise<InviteResult<{ email: string }>> {
   const person = viewer.user;
-  if (!person || viewer.role === "guest") return { ok: false, error: "signInRequired" };
+  if (!person || viewer.role === "guest") return { ok: false, error: err("signInRequired") };
 
   const [row] = await db.select().from(invite).where(eq(invite.id, id)).limit(1);
-  if (!row) return { ok: false, error: "notFound" };
+  if (!row) return { ok: false, error: err("inviteNotFound") };
   if (row.createdById !== person.id && viewer.role !== "admin") {
-    return { ok: false, error: "notYours" };
+    return { ok: false, error: err("inviteNotYours") };
   }
-  if (!row.email) return { ok: false, error: "noEmail" };
-  if (inviteState(row) !== "active") return { ok: false, error: "notActive" };
+  if (!row.email) return { ok: false, error: err("inviteHasNoEmail") };
+  if (inviteState(row) !== "active") return { ok: false, error: err("inviteNotActive") };
 
   // Letters go to people who never asked for them, so the second one is
   // rationed even though the first was not.
   const within = await consumeRate(`invite:letter:${person.id}`, 10, 3600);
-  if (!within) return { ok: false, error: "tooManyLetters" };
+  if (!within) return { ok: false, error: err("tooManyInviteLetters") };
 
   await sendInviteLetter({
     to: row.email,
@@ -335,8 +334,7 @@ export async function listInvites(options: { createdById?: string } = {}): Promi
   }));
 }
 
-export type InviteClaim =
-  { ok: true; id: string; code: string } | { ok: false; error: InviteRefusal };
+export type InviteClaim = { ok: true; id: string; code: string } | { ok: false; error: ForumError };
 
 /**
  * Checks the code and takes one use in the same statement. In the same one on
@@ -344,7 +342,7 @@ export type InviteClaim =
  */
 export async function claimInvite(rawCode: string, email: string): Promise<InviteClaim> {
   const code = normalizeInviteCode(rawCode);
-  if (!code) return { ok: false, error: "codeMissing" };
+  if (!code) return { ok: false, error: err("inviteCodeMissing") };
 
   const address = email.trim().toLowerCase();
 
@@ -362,17 +360,17 @@ export async function claimInvite(rawCode: string, email: string): Promise<Invit
 
   if (claimed) return { ok: true, id: claimed.id, code: claimed.code };
 
-  return { ok: false, error: await refusalFor(code, address) };
+  return { ok: false, error: err(await refusalFor(code, address)) };
 }
 
 /** Why the code did not fit. A separate query, needed only on the refusal path. */
-async function refusalFor(code: string, address: string): Promise<InviteRefusal> {
+async function refusalFor(code: string, address: string): Promise<ForumErrorKey> {
   const [row] = await db.select().from(invite).where(eq(invite.code, code)).limit(1);
-  if (!row) return "codeUnknown";
-  if (row.revokedAt) return "codeRevoked";
-  if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) return "codeExpired";
-  if (row.email && row.email.toLowerCase() !== address) return "codeOtherEmail";
-  return "codeUsed";
+  if (!row) return "inviteCodeUnknown";
+  if (row.revokedAt) return "inviteCodeRevoked";
+  if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) return "inviteCodeExpired";
+  if (row.email && row.email.toLowerCase() !== address) return "inviteCodeOtherEmail";
+  return "inviteCodeUsed";
 }
 
 /** Gives a taken seat back when the member was never created after all. */
@@ -428,6 +426,7 @@ export async function sendInviteLetter(input: {
       `Your code is ${input.code}. The button below fills it in for you.`;
 
   await sendLetter({
+    kind: "invite",
     to: input.to,
     subject,
     body,

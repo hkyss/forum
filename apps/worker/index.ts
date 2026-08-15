@@ -15,6 +15,7 @@ import { semanticEnabled } from "../lib/embeddings";
 import { embedPendingTopics, embedTopic, pendingEmbeddingCount } from "../lib/embeddings/topics";
 import { fanOutPost } from "../lib/notifications/dispatch";
 import { sendDigestTo, usersDueForDigest } from "../lib/notifications/digest";
+import { runBotPass } from "../lib/bots/pass";
 import {
   ALL_QUEUES,
   QUEUE,
@@ -22,6 +23,7 @@ import {
   type EmbedTopicJob,
   type FanOutPostJob,
   type PushNotifyJob,
+  type RunBotsJob,
   type SendEmailJob
 } from "../lib/queue";
 import { eq } from "drizzle-orm";
@@ -127,6 +129,24 @@ async function main() {
       // Keep going while there is a backlog: a forum that has just switched models has
       // thousands of these, and one pass a day would take months to catch up.
       if (left > 0) await boss.send(QUEUE.embedTopic, {});
+    }
+  });
+
+  /**
+   * The bots that run after the fact. Unlike the ones in the write path they decide nothing
+   * about publication — the post is already out — so they only change what exists and tell the
+   * moderator what they found.
+   *
+   * Their own actions raise no further jobs. Bots are deaf to one another by construction, and
+   * this is where that holds: nothing here enqueues another pass.
+   */
+  await boss.work<RunBotsJob>(QUEUE.runBots, { batchSize: 5 }, async (jobs) => {
+    for (const job of jobs) {
+      try {
+        await runBotPass(job.data);
+      } catch (error) {
+        console.error("[worker] a bot pass did not finish", error);
+      }
     }
   });
 

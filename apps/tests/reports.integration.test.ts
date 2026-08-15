@@ -43,7 +43,7 @@ function viewerFor(key: keyof typeof ids, role: "member" | "moderator" = "member
     isTrusted: true
   };
 
-  return { user: person, role, moderatedCategoryIds: [] };
+  return { user: person, role, moderatedCategoryIds: [], membership: null };
 }
 
 beforeAll(async () => {

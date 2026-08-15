@@ -6,7 +6,7 @@ import { Count } from "@/components/forum/count";
 import { PageHeading } from "@/components/forum/page-heading";
 import { Badge, EmptyState } from "@/components/ui/card";
 import { isMetric, listBadges } from "@/lib/badges";
-import { getViewer } from "@/lib/permissions";
+import { requireForumAccess } from "@/lib/permissions";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("badges");
@@ -14,7 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function BadgesPage() {
-  const [viewer, t] = await Promise.all([getViewer(), getTranslations("badges")]);
+  const [viewer, t] = await Promise.all([requireForumAccess(), getTranslations("badges")]);
   const badges = await listBadges(viewer);
 
   const mine = badges.filter((item) => item.owned).length;

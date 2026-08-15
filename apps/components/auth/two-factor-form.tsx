@@ -40,7 +40,7 @@ export function TwoFactorForm() {
     <form onSubmit={submit} className="mt-5 space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <Field label={useBackup ? t("backupCode") : t("appCode")} htmlFor="code">
+      <Field label={useBackup ? t("backupCode") : t("appCode")} htmlFor="code" required>
         <Input
           id="code"
           required

@@ -7,4 +7,50 @@ if [ ! -d node_modules ]; then
   npm ci
 fi
 
-exec npm run dev -- --hostname 0.0.0.0 --port 3000
+# Two ways to run this app, and they are not interchangeable.
+#
+#   dev   the Next dev server: compiles on demand, replaces modules in the open page, and names
+#         a chunk after the module path it came from -- so the same address serves different
+#         bytes across rebuilds. That is convenient to work in and a poor thing to judge the
+#         front end by.
+#   prod  a build served by `next start`: nothing compiles while you look at it, and every name
+#         carries a hash of its contents, so an address never outlives the bytes behind it.
+#         Reading is what it is good for; every source change needs a rebuild to be seen.
+#
+# The mode arrives through .env, because that is the file the app container reads its
+# environment from -- exporting it in a shell the container never sees would do nothing.
+APP_MODE="${APP_MODE:-dev}"
+
+# Both modes write to the same .next, and each leaves state the other cannot read: a build
+# landing beside a live dev server corrupts its incremental data, and a dev server started on
+# top of a build inherits a tree it did not make. BUILD_ID exists only in a build, which is
+# enough to tell whose directory this is and to empty it when the answer is "the other one".
+case "$APP_MODE" in
+  dev)
+    if [ -f .next/BUILD_ID ]; then
+      rm -rf .next
+    fi
+    exec npm run dev -- --hostname 0.0.0.0 --port 3000
+    ;;
+
+  prod)
+    # .env carries NODE_ENV=development for the dev server, and a production build must not
+    # inherit it or Next loads the development React into a production bundle.
+    export NODE_ENV=production
+
+    if [ ! -f .next/BUILD_ID ]; then
+      # Normally `make next.mode to=prod` has already built, and this is skipped. It stands for
+      # the case where the mode was set by hand: better a slow first start than a container that
+      # comes up serving nothing.
+      rm -rf .next
+      npm run build
+    fi
+
+    exec npm run start -- --hostname 0.0.0.0 --port 3000
+    ;;
+
+  *)
+    echo "start-app: APP_MODE='${APP_MODE}' is neither dev nor prod." >&2
+    exit 1
+    ;;
+esac

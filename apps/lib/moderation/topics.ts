@@ -12,8 +12,13 @@ import {
 } from "../db/schema";
 import { firstImageOf } from "../markdown";
 import { isModeratorOf, type Viewer } from "../permissions";
-import { uniqueTopicSlug } from "../forum/slug";
-import { refreshCategoryCounters, refreshTopicTail, type WriteResult } from "../forum/write";
+import { topicHash } from "../forum/slug";
+import {
+  refreshAuthorCounters,
+  refreshCategoryCounters,
+  refreshTopicTail,
+  type WriteResult
+} from "../forum/write";
 import { audit } from "./audit";
 import { err } from "../errors";
 
@@ -31,6 +36,7 @@ async function loadForModeration(viewer: Viewer, topicId: string) {
       id: topic.id,
       slug: topic.slug,
       title: topic.title,
+      authorId: topic.authorId,
       categoryId: topic.categoryId,
       state: topic.state,
       mergedIntoId: topic.mergedIntoId,
@@ -158,6 +164,9 @@ export async function mergeTopics(
 
     await refreshTopicTail(tx, target.id);
     await refreshCategoryCounters(tx, [source.categoryId, target.categoryId]);
+    // The posts survive the merge and keep counting; the topic they were started under does
+    // not, so whoever started it is one conversation lighter.
+    await refreshAuthorCounters(tx, [source.authorId]);
 
     await audit(tx, {
       actorId: actor.id,
@@ -248,13 +257,15 @@ export async function splitTopic(
     categoryId = destination.id;
   }
 
-  const slug = await uniqueTopicSlug(title);
+  const id = crypto.randomUUID();
+  const slug = topicHash(id);
   const opener = posts[0];
 
   const created = await db.transaction(async (tx) => {
     const [newTopic] = await tx
       .insert(topic)
       .values({
+        id,
         categoryId,
         authorId: opener.authorId,
         title,
@@ -296,6 +307,8 @@ export async function splitTopic(
     await refreshTopicTail(tx, newTopic.id);
     await refreshTopicTail(tx, source.id);
     await refreshCategoryCounters(tx, [categoryId, source.categoryId]);
+    // Whoever wrote the post the split starts from now holds a topic they never opened.
+    await refreshAuthorCounters(tx, [opener.authorId]);
 
     // The new topic's author follows it as if they had started it themselves.
     if (opener.authorId) {

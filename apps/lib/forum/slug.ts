@@ -3,16 +3,24 @@ import { db } from "../db";
 import { transliterate } from "../auth/username";
 import { topic } from "../db/schema";
 
-/** A topic slug: a transliterated title plus a short suffix from the identifier. */
+/** How much of the identifier a topic address carries. */
+const HASH_LENGTH = 8;
+
+/**
+ * A readable address segment: transliterated, lowercase, a dash for everything else. Returns an
+ * empty string when nothing survives — a name written in a script transliteration does not know.
+ * What to do about that is the caller's: an address invented here would be the same invented
+ * address for every such category, and the second one would be refused as a duplicate of
+ * something nobody chose.
+ * Categories are addressed this way; topics are not (see {@link topicHash}).
+ */
 export function slugify(value: string, maxLength = 60): string {
-  const base = transliterate(value)
+  return transliterate(value)
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/-{2,}/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, maxLength)
     .replace(/-+$/g, "");
-
-  return base || "topic";
 }
 
 /**
@@ -43,23 +51,28 @@ export function decodeSlugParam(value: string): string {
 }
 
 /**
- * A topic slug is globally unique: that way a permanent link survives a topic being moved to
- * another category, which moderators do regularly.
+ * A topic address: the beginning of the topic's identifier, and nothing else.
+ *
+ * The title is deliberately not part of it. An address made of a title has to be made unique
+ * against every other title, it says something a topic is free to stop being called, and it is
+ * only readable at all in a script that transliterates. A hash promises none of that: it is
+ * short, it is settled the moment the topic exists, and it needs no lookup to be sure of.
  */
-export async function uniqueTopicSlug(title: string): Promise<string> {
-  const base = slugify(title);
+export function topicHash(id: string): string {
+  return id.replace(/-/g, "").slice(0, HASH_LENGTH);
+}
 
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const candidate = attempt === 0 ? base : `${base}-${Math.random().toString(36).slice(2, 7)}`;
+/**
+ * The address a topic has now, for one it had while addresses were titles. There is nothing in
+ * an old address to compute a hash from, so the migration that shortened them kept it, and this
+ * is the only thing that reads it.
+ */
+export async function hashedSlugFor(address: string): Promise<string | null> {
+  const [row] = await db
+    .select({ slug: topic.slug })
+    .from(topic)
+    .where(eq(topic.formerSlug, address))
+    .limit(1);
 
-    const [taken] = await db
-      .select({ id: topic.id })
-      .from(topic)
-      .where(eq(topic.slug, candidate))
-      .limit(1);
-
-    if (!taken) return candidate;
-  }
-
-  return `${base}-${Date.now().toString(36)}`;
+  return row?.slug ?? null;
 }

@@ -3,7 +3,7 @@
 import { BarChart3, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select, Switch } from "@/components/ui/input";
+import { Field, Input, RequiredMark, Select, Switch } from "@/components/ui/input";
 import { MAX_POLL_OPTIONS } from "@/lib/forum/poll-limits";
 
 export type PollFormState = {
@@ -74,7 +74,7 @@ export function PollEditor({
 
       {value.enabled ? (
         <div className="mt-4 space-y-4">
-          <Field label={t("question")} htmlFor="poll-question">
+          <Field label={t("question")} htmlFor="poll-question" required>
             <Input
               id="poll-question"
               maxLength={300}
@@ -85,7 +85,10 @@ export function PollEditor({
           </Field>
 
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">{t("options")}</legend>
+            <legend className="text-sm font-medium">
+              {t("options")}
+              <RequiredMark />
+            </legend>
 
             {value.options.map((option, index) => (
               <div key={index} className="flex gap-2">

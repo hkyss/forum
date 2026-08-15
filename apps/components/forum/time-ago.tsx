@@ -26,9 +26,17 @@ function relative(date: Date, locale: string, justNow: string): string {
 }
 
 /**
- * Relative time is computed in the browser only: on the server "5 minutes ago" would be
- * cached and freeze. Until hydration an absolute date is shown, so the page still makes
- * sense without JavaScript.
+ * Relative time is written out on the server as well as in the browser. "5 minutes ago" is
+ * the one form of a date that does not depend on where the reader is — an absolute date
+ * does, and it is kept for the tooltip, where being an hour out costs nothing.
+ *
+ * Rendering it on the server matters because a list carries thirty of these: were the first
+ * value an absolute date replaced after hydration, every row would change width at once and
+ * the page would shift under the reader. What is served is what stays.
+ *
+ * This holds only while the pages are rendered per request, which every page of the forum
+ * is — it reads the viewer's cookie. A page given a `revalidate` would freeze the phrase at
+ * the moment it was cached, and would have to take an absolute date instead.
  */
 export function TimeAgo({ date, className }: { date: Date | string; className?: string }) {
   const locale = useLocale();
@@ -36,7 +44,7 @@ export function TimeAgo({ date, className }: { date: Date | string; className?: 
   const justNow = t("justNow");
   const value = typeof date === "string" ? new Date(date) : date;
   const absolute = value.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
-  const [label, setLabel] = useState(absolute);
+  const [label, setLabel] = useState(() => relative(value, locale, justNow));
 
   useEffect(() => {
     const update = () => setLabel(relative(value, locale, justNow));
@@ -46,8 +54,9 @@ export function TimeAgo({ date, className }: { date: Date | string; className?: 
   }, [value, locale, justNow]);
 
   return (
-    // The content deliberately differs between server and browser: the server knows neither
-    // the reader's time zone nor the moment they will open the page.
+    // The tooltip still differs between server and browser — the server does not know the
+    // reader's time zone — and the phrase itself may land on either side of a minute if the
+    // page spent one in flight. Neither is a mistake worth a console warning.
     <time
       dateTime={value.toISOString()}
       title={absolute}

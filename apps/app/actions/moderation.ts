@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   applySanction,
   approvePost,
+  decideMembership,
   fileReport,
   moveTopic,
   resolveReport,
@@ -74,6 +75,23 @@ export async function approvePostAction(postId: string): Promise<Result> {
 
   revalidatePath("/moderation");
   revalidatePath(`/t/${result.value.topicSlug}`);
+  return { ok: true };
+}
+
+const membershipSchema = z.object({
+  userId: z.string().min(1),
+  approve: z.boolean(),
+  reason: z.string().max(200).optional()
+});
+
+export async function decideMembershipAction(input: unknown): Promise<Result> {
+  const parsed = membershipSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
+
+  const result = await decideMembership(await getViewer(), parsed.data);
+  if (!result.ok) return { ok: false, error: result.error };
+
+  revalidatePath("/moderation");
   return { ok: true };
 }
 

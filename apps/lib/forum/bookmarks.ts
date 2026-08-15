@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { bookmark, category, post, topic, user } from "../db/schema";
-import { toPlainText } from "../markdown";
+import { toPlainTextWithCode } from "../markdown";
 import { visibleCategoriesCondition, type Viewer } from "../permissions";
 import type { WriteResult } from "./write";
 import { err } from "../errors";
@@ -34,7 +34,9 @@ export async function listBookmarks(viewer: Viewer): Promise<BookmarkItem[]> {
       note: bookmark.note,
       createdAt: bookmark.createdAt,
       position: post.position,
-      excerpt: sql<string>`left(${post.bodyMarkdown}, 300)`,
+      // See recentActivity: the window is cut through the source, so it has to be wider than
+      // the preview the list shows, or the markup is stripped from an already broken tail.
+      excerpt: sql<string>`left(${post.bodyMarkdown}, 600)`,
       postCreatedAt: post.createdAt,
       topicTitle: topic.title,
       topicSlug: topic.slug,
@@ -66,8 +68,9 @@ export async function listBookmarks(viewer: Viewer): Promise<BookmarkItem[]> {
     createdAt: row.createdAt,
     position: row.position,
     // Markup must not leak into a preview: code fences and markdown links look like litter in
-    // a list.
-    excerpt: toPlainText(row.excerpt),
+    // a list. What the code said stays — a bookmark on an answer that is one example would
+    // otherwise be a blank line.
+    excerpt: toPlainTextWithCode(row.excerpt),
     postCreatedAt: row.postCreatedAt,
     topicTitle: row.topicTitle,
     topicSlug: row.topicSlug,

@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
-import { Field, Input } from "@/components/ui/input";
+import { Field, Input, PasswordInput } from "@/components/ui/input";
 import { authClient } from "@/lib/auth/client";
 
 export function SignInForm({ nextUrl }: { nextUrl: string }) {
@@ -42,7 +42,7 @@ export function SignInForm({ nextUrl }: { nextUrl: string }) {
     <form onSubmit={submit} className="mt-5 space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <Field label={t("email")} htmlFor="email">
+      <Field label={t("email")} htmlFor="email" required>
         <Input
           id="email"
           type="email"
@@ -53,10 +53,9 @@ export function SignInForm({ nextUrl }: { nextUrl: string }) {
         />
       </Field>
 
-      <Field label={t("password")} htmlFor="password">
-        <Input
+      <Field label={t("password")} htmlFor="password" required>
+        <PasswordInput
           id="password"
-          type="password"
           autoComplete="current-password"
           required
           value={password}

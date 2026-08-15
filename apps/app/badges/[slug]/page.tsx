@@ -8,7 +8,7 @@ import { TimeAgo } from "@/components/forum/time-ago";
 import { Avatar } from "@/components/ui/avatar";
 import { EmptyState } from "@/components/ui/card";
 import { badgeHolders, isMetric, listBadges } from "@/lib/badges";
-import { getViewer } from "@/lib/permissions";
+import { getViewer, requireForumAccess } from "@/lib/permissions";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function BadgePage({ params }: Props) {
   const { slug } = await params;
-  const [viewer, t] = await Promise.all([getViewer(), getTranslations("badges")]);
+  const [viewer, t] = await Promise.all([requireForumAccess(), getTranslations("badges")]);
 
   const item = (await listBadges(viewer)).find((badge) => badge.slug === slug);
   if (!item) notFound();

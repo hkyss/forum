@@ -1,42 +1,81 @@
 import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { redirect } from "next/navigation";
 import { cache } from "react";
 import { getCurrentUser, type CurrentUser } from "./auth/session";
 import { db } from "./db";
-import { category, categoryModerator, ROLE_RANK, type Role } from "./db/schema";
+import { category, categoryModerator, membershipRequest, ROLE_RANK, type Role } from "./db/schema";
 import { err, type ForumError } from "./errors";
+import { getSettings } from "./settings";
 
 /**
- * Everything worth knowing about who is looking: the member themselves and the list of
- * categories they moderate. Assembled once per request — after that decisions are made without
- * going back to the database. See ADR 0003.
+ * Where a membership stands when registration is by approval: waiting for a decision, refused,
+ * or nothing to decide — which is everyone who joined under any other mode.
+ */
+export type Membership = "pending" | "rejected" | null;
+
+/**
+ * Everything worth knowing about who is looking: the member themselves, the list of categories
+ * they moderate, and where their own membership stands. Assembled once per request — after that
+ * decisions are made without going back to the database. See ADR 0003.
  */
 export type Viewer = {
   user: CurrentUser | null;
   role: Role;
   moderatedCategoryIds: string[];
+  membership: Membership;
 };
 
-export const GUEST: Viewer = { user: null, role: "guest", moderatedCategoryIds: [] };
+export const GUEST: Viewer = {
+  user: null,
+  role: "guest",
+  moderatedCategoryIds: [],
+  membership: null
+};
+
+/**
+ * What the forum has decided about this member. A request exists only for someone who signed up
+ * while registration was by approval, and it is not dropped when the mode changes: an admin
+ * switching the forum to open registration is not a decision about the people already queued.
+ *
+ * An approved request is the same as no request — the point of it has been spent.
+ */
+export async function membershipOf(userId: string): Promise<Membership> {
+  const [row] = await db
+    .select({ state: membershipRequest.state })
+    .from(membershipRequest)
+    .where(eq(membershipRequest.userId, userId))
+    .limit(1);
+
+  return row?.state === "pending" || row?.state === "rejected" ? row.state : null;
+}
 
 export const getViewer = cache(async (): Promise<Viewer> => {
   const user = await getCurrentUser();
   if (!user) return GUEST;
 
   // A banned member sees the forum as a guest and can do nothing.
-  if (user.banned) return { user, role: "guest", moderatedCategoryIds: [] };
+  if (user.banned) {
+    return { user, role: "guest", moderatedCategoryIds: [], membership: null };
+  }
 
-  const moderated =
+  // Neither question is asked of staff: a moderator moderates the whole forum, and nobody
+  // reaches that role while their own membership is still being decided.
+  const [moderated, membership] =
     user.role === "member"
-      ? await db
-          .select({ categoryId: categoryModerator.categoryId })
-          .from(categoryModerator)
-          .where(eq(categoryModerator.userId, user.id))
-      : [];
+      ? await Promise.all([
+          db
+            .select({ categoryId: categoryModerator.categoryId })
+            .from(categoryModerator)
+            .where(eq(categoryModerator.userId, user.id)),
+          membershipOf(user.id)
+        ])
+      : [[], null];
 
   return {
     user,
     role: user.role,
-    moderatedCategoryIds: moderated.map((row) => row.categoryId)
+    moderatedCategoryIds: moderated.map((row) => row.categoryId),
+    membership
   };
 });
 
@@ -63,6 +102,29 @@ type CategoryAccess = {
   isArchived: boolean;
 };
 
+/**
+ * The outermost of the read gates. A members-only forum answers nobody but its members: the
+ * per-category gate below decides which parts of the forum a viewer sees, this one decides
+ * whether there is a forum to look at at all. A banned member is a guest here as everywhere
+ * else — see getViewer.
+ */
+export function canReadForum(viewer: Viewer, settings: { membersOnly: boolean }): boolean {
+  return !settings.membersOnly || viewer.role !== "guest";
+}
+
+/**
+ * What every page a guest could otherwise read calls instead of getViewer. A closed forum has
+ * one door and it is drawn on the home page, with both ways through it — so a guest is sent
+ * there rather than answered here. Written as a guard that throws rather than a value a page
+ * has to remember to act on: the next page added to the forum inherits the gate by asking for
+ * its viewer the same way the others do.
+ */
+export async function requireForumAccess(): Promise<Viewer> {
+  const [viewer, settings] = await Promise.all([getViewer(), getSettings()]);
+  if (!canReadForum(viewer, settings)) redirect("/");
+  return viewer;
+}
+
 export function canReadCategory(viewer: Viewer, target: CategoryAccess): boolean {
   if (isModeratorOf(viewer, target.id)) return true;
   return atLeast(viewer.role, target.minRoleRead);
@@ -88,13 +150,15 @@ export function canReply(
 }
 
 /**
- * Three states in which a member cannot write at all, whatever the category: they are a
- * guest, they have not confirmed their email, they are muted.
+ * Four states in which a member cannot write at all, whatever the category: they are a
+ * guest, they have not confirmed their email, their membership is undecided or refused, they
+ * are muted.
  */
 export function canWriteAtAll(viewer: Viewer): boolean {
   const user = viewer.user;
   if (!user || viewer.role === "guest") return false;
   if (!user.emailVerified) return false;
+  if (viewer.membership) return false;
   if (user.mutedUntil && user.mutedUntil.getTime() > Date.now()) return false;
   return true;
 }
@@ -103,7 +167,10 @@ export function silenceReason(viewer: Viewer): ForumError | null {
   const user = viewer.user;
   if (!user) return err("signInToWrite");
   if (user.banned) return err("accessClosed");
+  // Confirming the address comes first because it is the half they can finish themselves.
   if (!user.emailVerified) return err("confirmEmailToWrite");
+  if (viewer.membership === "pending") return err("awaitingApproval");
+  if (viewer.membership === "rejected") return err("membershipDeclined");
   if (user.mutedUntil && user.mutedUntil.getTime() > Date.now()) {
     // Formatted here rather than in the catalogue: a date needs the reader's zone, and this
     // runs where there is none.

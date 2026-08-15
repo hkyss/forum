@@ -21,32 +21,32 @@ export default async function UnsubscribePage({ params }: Props) {
   const [{ token }, t] = await Promise.all([params, getTranslations("unsubscribe")]);
   const result = await unsubscribeByToken(token);
 
+  // One sentence of an outcome, on a page as wide as every other. It is not narrowed to fit the
+  // sentence — the words are held to the measure and the card keeps the page's own edges.
   return (
-    <div className="mx-auto max-w-md py-8">
-      <Card className="p-6 text-center">
-        {result.ok ? (
-          <>
-            <CheckCircle2 className="mx-auto size-10 text-success" />
-            <h1 className="mt-3 font-serif text-xl font-semibold">{t("done")}</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t("doneBody", { email: result.email ?? "" })}
-            </p>
-            <p className="mt-4 text-sm">
-              <Link href="/settings" className="text-primary hover:underline">
-                {t("restore")}
-              </Link>
-            </p>
-          </>
-        ) : (
-          <>
-            <BellOff className="mx-auto size-10 text-muted-foreground" />
-            <h1 className="mt-3 font-serif text-xl font-semibold">{t("badLink")}</h1>
-            <Alert tone="warning" className="mt-4 text-left">
-              {t("badLinkBody")}
-            </Alert>
-          </>
-        )}
-      </Card>
-    </div>
+    <Card className="px-6 py-16 text-center">
+      {result.ok ? (
+        <>
+          <CheckCircle2 className="mx-auto size-10 text-success" />
+          <h1 className="mt-4 font-serif text-2xl font-semibold tracking-tight">{t("done")}</h1>
+          <p className="mx-auto mt-2 max-w-measure text-sm text-muted-foreground">
+            {t("doneBody", { email: result.email ?? "" })}
+          </p>
+          <p className="mt-5 text-sm">
+            <Link href="/settings" className="text-primary hover:underline">
+              {t("restore")}
+            </Link>
+          </p>
+        </>
+      ) : (
+        <>
+          <BellOff className="mx-auto size-10 text-muted-foreground" />
+          <h1 className="mt-4 font-serif text-2xl font-semibold tracking-tight">{t("badLink")}</h1>
+          <Alert tone="warning" className="mx-auto mt-4 max-w-measure text-left">
+            {t("badLinkBody")}
+          </Alert>
+        </>
+      )}
+    </Card>
   );
 }

@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { badge, post, topic, user, userBadge, type Role } from "../db/schema";
-import { toPlainText } from "../markdown";
+import { toPlainTextWithCode } from "../markdown";
 import { visibleCategoriesCondition, type Viewer } from "../permissions";
 
 export type Profile = {
@@ -80,7 +80,10 @@ export async function recentActivity(viewer: Viewer, userId: string, limit = 20)
       postId: post.id,
       position: post.position,
       createdAt: post.createdAt,
-      excerpt: sql<string>`left(${post.bodyMarkdown}, 200)`,
+      // Wide enough that the preview is cut by the length the list asks for, after the markup
+      // is gone, rather than by this window: a cut through the source leaves half a fence on
+      // screen and ends a sentence without the ellipsis that would explain it.
+      excerpt: sql<string>`left(${post.bodyMarkdown}, 600)`,
       topicTitle: topic.title,
       topicSlug: topic.slug
     })
@@ -101,6 +104,7 @@ export async function recentActivity(viewer: Viewer, userId: string, limit = 20)
     .orderBy(desc(post.createdAt))
     .limit(limit);
 
-  // An activity list shows the text, not its markup.
-  return rows.map((row) => ({ ...row, excerpt: toPlainText(row.excerpt) }));
+  // An activity list shows the text, not its markup — but a post that is mostly code should
+  // still say something in the list.
+  return rows.map((row) => ({ ...row, excerpt: toPlainTextWithCode(row.excerpt) }));
 }

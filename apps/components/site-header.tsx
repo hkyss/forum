@@ -1,14 +1,16 @@
-import { Search, Shield } from "lucide-react";
+import { Search } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { MessagesLink } from "@/components/messages/messages-link";
 import { MobileNav } from "@/components/mobile-nav";
+import { ModerationLink } from "@/components/moderation/moderation-link";
 import { NotificationBell } from "@/components/notification-bell";
 import { Button } from "@/components/ui/button";
 import { UserMenu } from "@/components/user-menu";
 import { unreadConversations } from "@/lib/messaging/queries";
+import { moderationQueueCount } from "@/lib/moderation/actions";
 import { unreadCount } from "@/lib/notifications/queries";
-import { getViewer } from "@/lib/permissions";
+import { canReadForum, getViewer } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
 
 const NAV_LINK =
@@ -27,9 +29,13 @@ export async function SiteHeader() {
 
   const canModerate = viewer.role === "moderator" || viewer.role === "admin";
 
+  // Behind a closed forum every one of these leads back to the door the guest is already
+  // standing at, so the header offers a way in instead of four ways to be turned away.
+  const closed = !canReadForum(viewer, settings);
+
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4">
+      <div className="mx-auto flex h-16 max-w-page items-center gap-6 px-4">
         {/* The community named itself, so the wordmark is set in the serif. */}
         <Link
           href="/"
@@ -38,40 +44,45 @@ export async function SiteHeader() {
           {settings.forumName}
         </Link>
 
-        <MobileNav />
+        {closed ? null : (
+          <>
+            <MobileNav />
 
-        <nav className="hidden items-center gap-5 text-sm sm:flex">
-          <Link href="/latest" className={NAV_LINK}>
-            {t("latest")}
-          </Link>
-          <Link href="/tags" className={NAV_LINK}>
-            {t("tags")}
-          </Link>
-          <Link href="/members" className={NAV_LINK}>
-            {t("members")}
-          </Link>
-          <Link href="/badges" className={NAV_LINK}>
-            {t("badges")}
-          </Link>
-        </nav>
+            <nav className="hidden items-center gap-5 text-sm sm:flex">
+              <Link href="/latest" className={NAV_LINK}>
+                {t("latest")}
+              </Link>
+              <Link href="/tags" className={NAV_LINK}>
+                {t("tags")}
+              </Link>
+              <Link href="/members" className={NAV_LINK}>
+                {t("members")}
+              </Link>
+              <Link href="/badges" className={NAV_LINK}>
+                {t("badges")}
+              </Link>
+            </nav>
+          </>
+        )}
 
         <div className="ml-auto flex items-center gap-1">
-          <Button asChild variant="ghost" size="icon" aria-label={t("search")}>
-            <Link href="/search">
-              <Search />
-            </Link>
-          </Button>
+          {closed ? null : (
+            <Button asChild variant="ghost" size="icon" aria-label={t("search")}>
+              <Link href="/search">
+                <Search />
+              </Link>
+            </Button>
+          )}
 
           {viewer.user ? (
             <>
               <MessagesLink unread={await unreadConversations(viewer)} label={t("messages")} />
               <NotificationBell initialUnread={await unreadCount(viewer)} />
               {canModerate ? (
-                <Button asChild variant="ghost" size="icon" aria-label={t("moderation")}>
-                  <Link href="/moderation">
-                    <Shield />
-                  </Link>
-                </Button>
+                <ModerationLink
+                  pending={await moderationQueueCount(viewer)}
+                  label={t("moderation")}
+                />
               ) : null}
               <UserMenu
                 user={{

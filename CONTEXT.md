@@ -131,11 +131,33 @@ anonymous: reading on a forum is private, and a named list would conflict with [
 with closed categories.
 _Avoid_: online list, who is here, activity
 
+### Mail
+
+**Letter**:
+One piece of mail the forum writes to one address: confirmation of an address, password
+recovery, an [[invite]], a notification, a private message or a digest. A letter is what the
+forum decided to send, not what arrived — whether it left at all is its state.
+_Avoid_: email (the word "email" belongs to an address), message, notification
+
+**Email log**:
+Every [[letter]] the forum decided to write, with what it was for, whom it was for and how it
+ended. A letter stopped on the way out stays in the log: what was not sent is exactly what an
+admin comes here to find. The text of a letter is not kept — a private message is no more the
+admin panel's business for having been mailed.
+_Avoid_: mail history, outbox, sent items
+
+**Allowlist**:
+The addresses the forum may write to. Empty means everyone, which is how a live forum runs; a
+filled list belongs to a copy under development, where mail must reach the team and no one
+else. Beside it stands one switch that stops mail altogether.
+_Avoid_: whitelist, safelist, recipient filter
+
 ### Moderation
 
 **Report**:
-A member's signal about a violation in a post, topic or conversation, which lands in the
-queue for review.
+A member's or a [[bot]]'s signal about a violation in a post, topic or conversation, which
+lands in the queue for review. A report raised by a bot that is only watching is kept, but
+stays out of the queue.
 _Avoid_: flag, abuse report
 
 **Topic split**:
@@ -162,5 +184,32 @@ moderator or an admin, unlike [[ignore]], which a member places themselves.
 _Avoid_: block, suspension
 
 **Audit entry**:
-An immutable record of an action taken by a moderator or an admin: who, what, when, why.
+An immutable record of an [[action]] taken by a moderator, an admin or a [[bot]]: who, what,
+when, why.
 _Avoid_: log, action history
+
+### Automation
+
+**Bot**:
+A rule the forum runs on itself: on its [[trigger]], if every [[condition]] holds, it takes
+its [[action]]s. Named by an admin, it belongs to the forum rather than to a person and is
+never a [[member]]. A bot either acts, or watches without acting, or is off.
+_Avoid_: automation, robot, filter, integration
+
+**Trigger**:
+What a [[bot]] listens for. A trigger that fires while content is being published lets a bot
+refuse it; one that fires afterwards can only change what already exists. Nothing a bot does
+is a trigger — only people raise them.
+_Avoid_: event, hook, signal
+
+**Condition**:
+One requirement a [[bot]] places on what its [[trigger]] brought it. A bot acts only when all
+of its conditions hold at once. Where a bot has power — one category or the whole forum — is
+expressed as a condition and is nothing else.
+_Avoid_: criterion, predicate, filter, rule
+
+**Action**:
+One thing done to the forum: hiding a post, tagging a topic, raising a [[report]]. An action
+carries the same name whether a [[moderator]] or a [[bot]] takes it, and either way leaves an
+[[audit entry]]. A [[warning]], a [[mute]] and a [[ban]] are actions no bot may take.
+_Avoid_: effect, outcome, operation, command

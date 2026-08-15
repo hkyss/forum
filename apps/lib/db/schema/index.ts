@@ -1,5 +1,6 @@
 export * from "./enums";
 export * from "./auth";
+export * from "./bots";
 export * from "./forum";
 export * from "./community";
 export * from "./messaging";

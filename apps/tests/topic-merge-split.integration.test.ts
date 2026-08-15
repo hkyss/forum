@@ -53,7 +53,7 @@ function viewerFor(key: keyof typeof ids, role: "moderator" | "member"): Viewer 
     isTrusted: true
   };
 
-  return { user: person, role, moderatedCategoryIds: [] };
+  return { user: person, role, moderatedCategoryIds: [], membership: null };
 }
 
 const mod = () => viewerFor("mod", "moderator");
@@ -199,6 +199,28 @@ describe("merging", () => {
       .where(eq(topic.id, sourceRow.mergedIntoId as string));
 
     expect(destination).toBe(targetRow.slug);
+  });
+
+  it("takes the topic off its author's count and leaves their posts alone", async () => {
+    const credited = async () => {
+      const [row] = await db
+        .select({ topics: user.topicsCount, posts: user.postsCount })
+        .from(user)
+        .where(eq(user.id, ids.member));
+      return row;
+    };
+
+    const target = await makeTopic("Приёмник для счётчика", ["Ответ."]);
+    const source = await makeTopic("Источник для счётчика", ["Ответ."]);
+    const before = await credited();
+
+    const result = await mergeTopics(mod(), { sourceId: source, targetId: target });
+    expect(result.ok).toBe(true);
+
+    const after = await credited();
+    expect(after.topics).toBe(before.topics - 1);
+    // The posts moved rather than went away, so the merge owes their author nothing.
+    expect(after.posts).toBe(before.posts);
   });
 
   it("carries read markers over with an offset", async () => {
