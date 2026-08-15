@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+cd /workspace/apps
+
+if [ ! -d node_modules ]; then
+  npm ci
+fi
+
+# The scaffold ships no queue:work script; a project that adds one gets a
+# worker without touching the skeleton.
+if node -e "process.exit(require('./package.json').scripts?.['queue:work'] ? 0 : 1)"; then
+  exec npm run queue:work
+fi
+
+echo "start-worker: package.json defines no queue:work script, nothing to run."
+exec tail -f /dev/null

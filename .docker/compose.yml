@@ -1,0 +1,257 @@
+name: ${PROJECT_NAME:-devctl_forum}
+
+# Service graph contract:
+#   gateway            always on, the only HTTP entrypoint
+#   app / worker       one role each, built from the dockerfile the active
+#                      preset's manifest names (APP_DOCKERFILE) and started by
+#                      the scripts the preset materializes into apps/.stack/
+#   datastores         one Compose profile each, listed in .docker/services.json
+#                      and switched on per preset via COMPOSE_PROFILES
+# Adding a stack therefore means adding .presets/<name>/ and a runtime
+# dockerfile -- no new service, no edit to this file.
+
+# Project-specific variables reach the app services through .env itself; the
+# explicit block below only pins what the Compose service graph guarantees.
+x-app-env-file: &app-env-file
+  - path: ../.env
+    required: false
+
+x-app-env: &app-env
+  APP_ENV: ${APP_ENV:-local}
+  APP_DEBUG: ${APP_DEBUG:-true}
+  APP_KEY: ${APP_KEY:-}
+  APP_PRESET: ${APP_PRESET:-none}
+  DB_CONNECTION: ${DB_CONNECTION:-pgsql}
+  DB_HOST: ${DB_HOST:-postgres}
+  DB_PORT: ${DB_PORT:-5432}
+  DB_DATABASE: ${DB_DATABASE:-app}
+  DB_USERNAME: ${DB_USERNAME:-app}
+  DB_PASSWORD: ${DB_PASSWORD:-app}
+  REDIS_HOST: ${REDIS_HOST:-redis}
+  REDIS_PORT: ${REDIS_PORT:-6379}
+  MAIL_HOST: ${MAIL_HOST:-mailpit}
+  MAIL_PORT: ${MAIL_PORT:-1025}
+  S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_BUCKET: ${S3_BUCKET:-media}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+  NODE_ENV: ${NODE_ENV:-development}
+  VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost}
+
+# Every datastore is optional: a preset that never asks for a profile leaves
+# that service out of COMPOSE_PROFILES, and `required: false` keeps the
+# dependency from turning into a startup error.
+x-datastore-deps: &datastore-deps
+  postgres:
+    condition: service_healthy
+    required: false
+  mysql:
+    condition: service_healthy
+    required: false
+  redis:
+    condition: service_healthy
+    required: false
+  minio-init:
+    condition: service_completed_successfully
+    required: false
+
+x-app-volumes: &app-volumes
+  - ../apps:/workspace/apps
+  - app-cache:/workspace/.cache
+  - composer-cache:/tmp/composer-cache
+
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: .docker/nginx/Dockerfile
+    depends_on:
+      app:
+        condition: service_started
+        required: false
+    environment:
+      APP_PRESET: ${APP_PRESET:-none}
+    ports:
+      - "127.0.0.1:${PORT_HTTP}:80"
+    volumes:
+      - ../apps:/workspace/apps:ro
+
+  app:
+    profiles: ["app"]
+    env_file: *app-env-file
+    build:
+      context: ..
+      dockerfile: ${APP_DOCKERFILE:-.docker/placeholder/Dockerfile}
+    depends_on: *datastore-deps
+    working_dir: /workspace/apps
+    command: ["sh", "/workspace/apps/.stack/start-app"]
+    environment: *app-env
+    volumes: *app-volumes
+
+  # Optional second runtime for stacks that build their frontend next to a
+  # backend of a different language (the legacy preset: PHP app + Vite watch).
+  # Presets that do not declare `assets` never switch this profile on.
+  assets:
+    profiles: ["assets"]
+    env_file: *app-env-file
+    build:
+      context: ..
+      dockerfile: ${ASSETS_DOCKERFILE:-.docker/placeholder/Dockerfile}
+    working_dir: /workspace/apps
+    command: ["sh", "/workspace/apps/.stack/start-assets"]
+    environment: *app-env
+    volumes: *app-volumes
+
+  worker:
+    profiles: ["workers"]
+    env_file: *app-env-file
+    build:
+      context: ..
+      dockerfile: ${APP_DOCKERFILE:-.docker/placeholder/Dockerfile}
+    depends_on: *datastore-deps
+    working_dir: /workspace/apps
+    command: ["sh", "/workspace/apps/.stack/start-worker"]
+    environment: *app-env
+    volumes: *app-volumes
+
+  # Playwright publishes no Alpine build, so browser tests run on their own
+  # supported image instead of bloating every runtime image.
+  e2e:
+    profiles: ["e2e"]
+    image: mcr.microsoft.com/playwright:v1.62.1-noble
+    env_file: *app-env-file
+    working_dir: /workspace/apps
+    environment:
+      <<: *app-env
+      CI: "1"
+      E2E_BASE_URL: ${E2E_BASE_URL:-http://forum.localhost}
+    command: ["sh", "-lc", "npx playwright test"]
+    volumes:
+      - ../apps:/workspace/apps
+    # The browser shares the gateway's network stack, so the forum answers on the same address
+    # inside these tests as it does in a real browser. A container name would not do: Chromium
+    # sends every *.localhost name to loopback without asking any resolver, and an app that
+    # checks the origin of a request -- auth does -- refuses the forum under a second name.
+    network_mode: "service:gateway"
+    depends_on:
+      gateway:
+        condition: service_started
+
+  tools:
+    profiles: ["tools"]
+    build:
+      context: ..
+      dockerfile: .docker/tools/Dockerfile
+    user: "${TOOLS_UID:-1000}:${TOOLS_GID:-1000}"
+    working_dir: /workspace
+    volumes:
+      - ../:/workspace
+
+  postgres:
+    profiles: ["postgres"]
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-app}
+      POSTGRES_USER: ${DB_USERNAME:-app}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-app}
+    ports:
+      - "127.0.0.1:${PORT_DB}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-app} -d ${DB_DATABASE:-app}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mysql:
+    profiles: ["mysql"]
+    image: mysql:9.7
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-app}
+      MYSQL_USER: ${DB_USERNAME:-app}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-app}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    ports:
+      - "127.0.0.1:${PORT_DB}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "${DB_USERNAME:-app}", "-p${DB_PASSWORD:-app}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    profiles: ["redis"]
+    image: redis:8.8-alpine
+    ports:
+      - "127.0.0.1:${PORT_REDIS}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    profiles: ["s3"]
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
+    ports:
+      - "127.0.0.1:${PORT_S3}:9000"
+      - "127.0.0.1:${PORT_S3_CONSOLE}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One-shot: creates the bucket named in S3_BUCKET and exits. Reuses the minio
+  # image because it already carries mc, so there is no second tag to keep in
+  # step. Idempotent -- an existing bucket is left untouched.
+  minio-init:
+    profiles: ["s3"]
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_BUCKET: ${S3_BUCKET:-media}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        mc alias set init "$$S3_ENDPOINT" "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" &&
+        mc mb --ignore-existing "init/$$S3_BUCKET" &&
+        echo "minio-init: bucket $$S3_BUCKET ready"
+
+  mailpit:
+    profiles: ["mail"]
+    image: axllent/mailpit:v1.30
+    ports:
+      - "127.0.0.1:${PORT_MAIL}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  app-cache:
+  composer-cache:
+  postgres-data:
+  mysql-data:
+  redis-data:
+  minio-data:

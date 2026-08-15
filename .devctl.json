@@ -1,0 +1,41 @@
+{
+  "name": "forum",
+  "adapter": "docker-compose",
+  "compose_file": ".docker/compose.yml",
+  "env_file": ".env",
+  "http_port_env": "PORT_HTTP",
+  "extra_port_envs": [
+    "PORT_DB",
+    "PORT_S3",
+    "PORT_S3_CONSOLE",
+    "PORT_MAIL"
+  ],
+  "preferred_ports": [
+    8100,
+    5442,
+    9010,
+    9011,
+    8135
+  ],
+  "compose_project_name": "devctl_forum",
+  "env": {
+    "PROJECT_NAME": "devctl_forum"
+  },
+  "build": false,
+  "health_timeout_seconds": 120,
+  "health_check_path": "/health",
+  "health_check_statuses": [
+    204
+  ],
+  "extra_routes": [
+    {
+      "name": "mail",
+      "port_env": "PORT_MAIL"
+    },
+    {
+      "name": "s3",
+      "port_env": "PORT_S3_CONSOLE"
+    }
+  ],
+  "primary_service": "gateway"
+}

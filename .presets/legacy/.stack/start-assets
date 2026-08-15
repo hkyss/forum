@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+# No route reaches this container: public/index.php only ever loads the built
+# bundle from public/theme/dist (see vite.config.ts). Rather than run an
+# unreachable dev server, rebuild on save so editing frontend/ shows up on a
+# page refresh without a manual `make legacy-fe-build`.
+cd /workspace/apps/frontend
+
+if [ ! -d node_modules ]; then
+  npm ci
+fi
+
+exec npm run build -- --watch

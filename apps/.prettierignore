@@ -1,0 +1,10 @@
+# Build artefacts and generated files -- nothing here is ours to format.
+.next/
+.next-build/
+node_modules/
+playwright-report/
+test-results/
+package-lock.json
+
+# Migrations are written by drizzle-kit; their formatting is its business.
+drizzle/
