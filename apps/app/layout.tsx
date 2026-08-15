@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { NextIntlClientProvider } from "next-intl";
-import { getLocale, getMessages } from "next-intl/server";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import Script from "next/script";
 import { Toaster } from "sonner";
@@ -25,11 +25,12 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   const locale = await getLocale();
   const messages = await getMessages();
+  const t = await getTranslations("footer");
 
   return (
     <html lang={locale} suppressHydrationWarning>
       <body className="min-h-dvh">
-        {/* Ставит класс темы до первой отрисовки; вне дерева гидратации. */}
+        {/* Sets the theme class before the first paint; outside the hydration tree. */}
         <Script id="theme-bootstrap" strategy="beforeInteractive">
           {THEME_BOOTSTRAP}
         </Script>
@@ -37,10 +38,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <NextIntlClientProvider locale={locale} messages={messages}>
           <div className="flex min-h-dvh flex-col">
             <SiteHeader />
-            <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
-            <footer className="border-t border-border py-6">
+            <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10">{children}</main>
+            <footer className="border-t border-border py-8">
               <div className="mx-auto max-w-6xl px-4 text-sm text-muted-foreground">
-                Работает на собственном движке форума
+                {t("poweredBy")}
               </div>
             </footer>
           </div>

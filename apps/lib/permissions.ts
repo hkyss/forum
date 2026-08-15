@@ -3,11 +3,12 @@ import { cache } from "react";
 import { getCurrentUser, type CurrentUser } from "./auth/session";
 import { db } from "./db";
 import { category, categoryModerator, ROLE_RANK, type Role } from "./db/schema";
+import { err, type ForumError } from "./errors";
 
 /**
- * Всё, что нужно знать о том, кто смотрит: сам участник и список категорий, где
- * он модератор. Собирается один раз на запрос — дальше решения принимаются без
- * похода в БД. См. ADR 0003.
+ * Everything worth knowing about who is looking: the member themselves and the list of
+ * categories they moderate. Assembled once per request — after that decisions are made without
+ * going back to the database. See ADR 0003.
  */
 export type Viewer = {
   user: CurrentUser | null;
@@ -21,7 +22,7 @@ export const getViewer = cache(async (): Promise<Viewer> => {
   const user = await getCurrentUser();
   if (!user) return GUEST;
 
-  // Забаненный участник видит форум как гость и не может ничего.
+  // A banned member sees the forum as a guest and can do nothing.
   if (user.banned) return { user, role: "guest", moderatedCategoryIds: [] };
 
   const moderated =
@@ -43,7 +44,7 @@ export function atLeast(actual: Role, required: Role): boolean {
   return ROLE_RANK[actual] >= ROLE_RANK[required];
 }
 
-/** Категорийный модератор считается модератором только внутри своей категории. */
+/** A category moderator counts as a moderator only inside their own category. */
 export function isModeratorOf(viewer: Viewer, categoryId: string | null): boolean {
   if (atLeast(viewer.role, "moderator")) return true;
   if (!categoryId) return false;
@@ -87,8 +88,8 @@ export function canReply(
 }
 
 /**
- * Три состояния, в которых участник не может писать вообще, независимо от
- * категории: он гость, он не подтвердил почту, он в муте.
+ * Three states in which a member cannot write at all, whatever the category: they are a
+ * guest, they have not confirmed their email, they are muted.
  */
 export function canWriteAtAll(viewer: Viewer): boolean {
   const user = viewer.user;
@@ -98,20 +99,24 @@ export function canWriteAtAll(viewer: Viewer): boolean {
   return true;
 }
 
-export function silenceReason(viewer: Viewer): string | null {
+export function silenceReason(viewer: Viewer): ForumError | null {
   const user = viewer.user;
-  if (!user) return "Войдите, чтобы писать на форуме";
-  if (user.banned) return "Доступ к форуму закрыт";
-  if (!user.emailVerified) return "Подтвердите адрес почты, чтобы писать";
+  if (!user) return err("signInToWrite");
+  if (user.banned) return err("accessClosed");
+  if (!user.emailVerified) return err("confirmEmailToWrite");
   if (user.mutedUntil && user.mutedUntil.getTime() > Date.now()) {
-    return `Вы не можете писать до ${user.mutedUntil.toLocaleString("ru")}`;
+    // Formatted here rather than in the catalogue: a date needs the reader's zone, and this
+    // runs where there is none.
+    return err("mutedUntil", {
+      until: user.mutedUntil.toISOString().slice(0, 16).replace("T", " ")
+    });
   }
   return null;
 }
 
 type OwnedContent = { authorId: string | null; createdAt: Date };
 
-/** Автор правит своё бессрочно; модератор — что угодно в своей категории. */
+/** An author edits their own indefinitely; a moderator edits anything in their category. */
 export function canEditPost(
   viewer: Viewer,
   post: OwnedContent,
@@ -130,7 +135,7 @@ export function canDeletePost(
   return canEditPost(viewer, post, categoryId);
 }
 
-/** Решение отмечает автор темы либо модератор — и только в категории режима qa. */
+/** A solution is marked by the topic's author or a moderator — and only in a qa category. */
 export function canMarkSolution(
   viewer: Viewer,
   topic: { authorId: string | null; categoryId: string },
@@ -142,8 +147,8 @@ export function canMarkSolution(
 }
 
 /**
- * Условие видимости категории для списков. Возвращает SQL, а не массив id:
- * фильтровать надо в том же запросе, что и данные, иначе пагинация врёт.
+ * The category-visibility condition for lists. It returns SQL rather than an array of ids:
+ * filtering has to happen in the same query as the data, or pagination lies.
  */
 export function visibleCategoriesCondition(viewer: Viewer): SQL {
   const byRole = sql`${category.minRoleRead} = ANY(${sql.raw(
@@ -159,13 +164,13 @@ export function visibleCategoriesCondition(viewer: Viewer): SQL {
   return or(byRole, inArray(category.id, viewer.moderatedCategoryIds)) as SQL;
 }
 
-/** Роли, которые данная роль «покрывает»: участник видит гостевое и своё. */
+/** The roles a given role covers: a member sees guest content and their own. */
 export function rolesUpTo(role: Role): Role[] {
   const rank = ROLE_RANK[role];
   return (Object.keys(ROLE_RANK) as Role[]).filter((candidate) => ROLE_RANK[candidate] <= rank);
 }
 
-/** Категории, доступные на чтение. Используется там, где SQL-условие неудобно. */
+/** Categories readable by the viewer. Used where an SQL condition is awkward. */
 export async function readableCategoryIds(viewer: Viewer): Promise<string[]> {
   const rows = await db
     .select({ id: category.id })

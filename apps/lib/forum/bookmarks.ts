@@ -4,6 +4,7 @@ import { bookmark, category, post, topic, user } from "../db/schema";
 import { toPlainText } from "../markdown";
 import { visibleCategoriesCondition, type Viewer } from "../permissions";
 import type { WriteResult } from "./write";
+import { err } from "../errors";
 
 export type BookmarkItem = {
   postId: string;
@@ -20,9 +21,9 @@ export type BookmarkItem = {
 };
 
 /**
- * Закладки участника. Категория могла стать закрытой уже после того, как пост
- * отметили, поэтому доступ проверяется на чтении, а не только при добавлении —
- * иначе закладка превратилась бы в лазейку в приватный раздел.
+ * A member's bookmarks. A category may have been closed after a post was marked, so access is
+ * checked on read and not only on adding — otherwise a bookmark would turn into a way into a
+ * private section.
  */
 export async function listBookmarks(viewer: Viewer): Promise<BookmarkItem[]> {
   if (!viewer.user) return [];
@@ -64,8 +65,8 @@ export async function listBookmarks(viewer: Viewer): Promise<BookmarkItem[]> {
     note: row.note,
     createdAt: row.createdAt,
     position: row.position,
-    // В превью не должно течь оформление: ограждения кода и ссылки markdown
-    // в списке выглядят мусором.
+    // Markup must not leak into a preview: code fences and markdown links look like litter in
+    // a list.
     excerpt: toPlainText(row.excerpt),
     postCreatedAt: row.postCreatedAt,
     topicTitle: row.topicTitle,
@@ -80,12 +81,12 @@ export async function listBookmarks(viewer: Viewer): Promise<BookmarkItem[]> {
   }));
 }
 
-/** Заметка к закладке: зачем участник её сохранил. Видна только ему. */
+/** A note on a bookmark: why the member saved it. Visible to them alone. */
 export async function setBookmarkNote(
   viewer: Viewer,
   input: { postId: string; note: string }
 ): Promise<WriteResult<{ note: string | null }>> {
-  if (!viewer.user) return { ok: false, error: "Требуется вход" };
+  if (!viewer.user) return { ok: false, error: err("signInRequired") };
 
   const note = input.note.trim().slice(0, 300);
 
@@ -95,7 +96,7 @@ export async function setBookmarkNote(
     .where(and(eq(bookmark.userId, viewer.user.id), eq(bookmark.postId, input.postId)))
     .returning({ note: bookmark.note });
 
-  if (!row) return { ok: false, error: "Закладка не найдена" };
+  if (!row) return { ok: false, error: err("bookmarkNotFound") };
 
   return { ok: true, value: { note: row.note } };
 }

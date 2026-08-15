@@ -73,7 +73,7 @@ export async function getProfile(username: string): Promise<Profile | null> {
   };
 }
 
-/** Последние сообщения участника — только из категорий, доступных смотрящему. */
+/** A member's latest posts — only from categories the viewer may read. */
 export async function recentActivity(viewer: Viewer, userId: string, limit = 20) {
   const rows = await db
     .select({
@@ -101,6 +101,6 @@ export async function recentActivity(viewer: Viewer, userId: string, limit = 20)
     .orderBy(desc(post.createdAt))
     .limit(limit);
 
-  // Список активности показывает текст, а не его оформление.
+  // An activity list shows the text, not its markup.
   return rows.map((row) => ({ ...row, excerpt: toPlainText(row.excerpt) }));
 }

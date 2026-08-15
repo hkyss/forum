@@ -1,16 +1,20 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { TwoFactorForm } from "@/components/auth/two-factor-form";
 import { Card } from "@/components/ui/card";
 
-export const metadata: Metadata = { title: "Двухфакторное подтверждение" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("auth");
+  return { title: t("twoFactorTitle") };
+}
 
-export default function TwoFactorPage() {
+export default async function TwoFactorPage() {
+  const t = await getTranslations("auth");
+
   return (
     <Card className="p-6">
-      <h1 className="text-lg font-semibold">Двухфакторное подтверждение</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Введите код из приложения-аутентификатора.
-      </p>
+      <h1 className="font-serif text-xl font-semibold tracking-tight">{t("twoFactorTitle")}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">{t("twoFactorBody")}</p>
       <TwoFactorForm />
     </Card>
   );

@@ -1,23 +1,24 @@
-# Postgres — единственное хранилище состояния
+# Postgres as the only store of state
 
-Форум задуман как self-hosted движок: его ставит у себя человек, который потом сам чинит
-всё, что сломается. Поэтому очередь фоновых задач (pg-boss), раздача живых событий для SSE
-(`LISTEN`/`NOTIFY`), рейт-лимиты и полнотекстовый поиск живут в том же Postgres, что и данные
-форума — вместо Redis и отдельного поискового движка.
+The forum is meant to be self-hosted: someone installs it and then fixes whatever breaks
+themselves. So the background queue (pg-boss), the delivery of live events for SSE
+(`LISTEN`/`NOTIFY`), rate limits and full-text search all live in the same Postgres as the
+forum's data — instead of in Redis and a separate search engine.
 
-## Считанные альтернативы
+## Alternatives considered
 
-- **Postgres + Redis** (BullMQ, pub/sub, лимиты в памяти). Быстрее и честно масштабируется на
-  несколько инстансов приложения. Отвергнуто: превращает любую установку в трёхсервисную
-  навсегда, а нагрузка одного сообщества этого не требует.
-- **Postgres + Redis + Meilisearch.** Лучший поиск: опечатки, фасеты, мгновенная выдача.
-  Отвергнуто по той же причине плюс постоянная синхронизация индекса с БД.
+- **Postgres + Redis** (BullMQ, pub/sub, limits in memory). Faster, and it scales honestly to
+  several application instances. Rejected: it makes every installation a three-service
+  installation forever, and the load of a single community does not call for that.
+- **Postgres + Redis + Meilisearch.** Better search: typo tolerance, facets, instant results.
+  Rejected for the same reason, plus the permanent job of keeping an index in step with the
+  database.
 
-## Последствия
+## Consequences
 
-- Один бэкап, одна точка отказа, один сервис в `compose.prod.yml` рядом с приложением.
-- Потолок — примерно один инстанс приложения. Горизонтальное масштабирование потребует
-  вернуть Redis: `LISTEN`/`NOTIFY` раздаёт события только тем, кто подключён к этой же БД,
-  и это работает, но упирается в число соединений.
-- Поиск устойчив к морфологии (русский словарь) и к опечаткам (`pg_trgm`), но не даст
-  качества выделенного поискового движка на больших объёмах.
+- One backup, one point of failure, one service beside the application in `compose.prod.yml`.
+- The ceiling is roughly one application instance. Scaling out horizontally would mean
+  bringing Redis back: `LISTEN`/`NOTIFY` reaches only clients connected to the same database,
+  which works, but runs into the connection limit.
+- Search survives morphology (a language dictionary) and typos (`pg_trgm`), but will not
+  match a dedicated search engine on large volumes.

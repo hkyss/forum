@@ -7,10 +7,10 @@ export type Theme = "light" | "dark" | "system";
 const STORAGE_KEY = "forum-theme";
 
 /**
- * Тема без сторонней библиотеки и без скрипта внутри дерева React: React 19 не
- * исполняет теги script при клиентском рендере, из-за чего такой скрипт ломает
- * гидратацию всей страницы. Здесь скрипт живёт в разметке документа (см.
- * ThemeScript), а этот хук отвечает только за переключение после монтирования.
+ * Theming without a third-party library and without a script inside the React tree: React
+ * 19 does not execute script tags on a client render, so such a script breaks hydration of
+ * the whole page. Here the script lives in the document markup (see ThemeScript) and this
+ * hook only handles switching after mount.
  */
 export function useTheme() {
   const [theme, setThemeState] = useState<Theme>("system");
@@ -26,7 +26,7 @@ export function useTheme() {
     applyTheme(next);
   }, []);
 
-  // Системная тема может смениться, пока страница открыта.
+  // The system theme can change while the page is open.
   useEffect(() => {
     if (theme !== "system") return;
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -47,8 +47,8 @@ function applyTheme(theme: Theme) {
 }
 
 /**
- * Выполняется до первой отрисовки, поэтому выбранная тема не мигает. Вставляется
- * как обычная разметка документа и не участвует в гидратации.
+ * Runs before the first paint so the chosen theme never flashes. Inserted as ordinary
+ * document markup, and takes no part in hydration.
  */
 export const THEME_BOOTSTRAP = `(function(){try{
 var t=localStorage.getItem('${STORAGE_KEY}')||'system';

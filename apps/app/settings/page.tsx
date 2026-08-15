@@ -1,18 +1,28 @@
 import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { ProfileForm } from "@/components/settings/profile-form";
 import { AvatarUpload } from "@/components/settings/avatar-upload";
 import { MailForm } from "@/components/settings/mail-form";
+import { PushForm } from "@/components/settings/push-form";
 import { Card, Separator } from "@/components/ui/card";
 import { db } from "@/lib/db";
 import { digestPreference, notificationPreference, user } from "@/lib/db/schema";
+import { env, pushEnabled } from "@/lib/env";
 import { getViewer } from "@/lib/permissions";
 
-export const metadata: Metadata = { title: "Настройки" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("nav");
+  return { title: t("settings"), robots: { index: false } };
+}
 
 export default async function SettingsPage() {
-  const viewer = await getViewer();
+  const [viewer, t, nav] = await Promise.all([
+    getViewer(),
+    getTranslations("settings"),
+    getTranslations("nav")
+  ]);
   if (!viewer.user) redirect("/sign-in?next=/settings");
 
   const [me] = await db.select().from(user).where(eq(user.id, viewer.user.id)).limit(1);
@@ -24,8 +34,8 @@ export default async function SettingsPage() {
     .where(eq(digestPreference.userId, me.id))
     .limit(1);
 
-  // Отсутствие строки означает значения по умолчанию, а не выключено:
-  // письма об ответах включены, пока человек их не отключил.
+  // A missing row means the defaults, not "off": mail about replies is on until the person
+  // turns it off.
   const [mailPreference] = await db
     .select({ email: notificationPreference.email })
     .from(notificationPreference)
@@ -34,7 +44,7 @@ export default async function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <h1 className="text-xl font-semibold">Настройки</h1>
+      <h1 className="font-serif text-2xl font-semibold tracking-tight">{nav("settings")}</h1>
 
       <Card className="space-y-5 p-5">
         <AvatarUpload name={me.name} image={me.image} />
@@ -49,15 +59,17 @@ export default async function SettingsPage() {
             website: me.website ?? "",
             location: me.location ?? "",
             signature: me.signature ?? "",
-            locale: me.locale === "en" ? "en" : "ru",
+            locale: me.locale === "ru" ? "ru" : "en",
             timezone: me.timezone
           }}
         />
       </Card>
 
       <Card className="p-5">
-        <h2 className="text-sm font-medium">Письма</h2>
-        <p className="mb-4 mt-1 text-xs text-muted-foreground">Форум пишет на {me.email}.</p>
+        <h2 className="text-sm font-medium">{t("mail")}</h2>
+        <p className="mt-1 mb-4 text-xs text-muted-foreground">
+          {t("writesTo", { email: me.email })}
+        </p>
 
         <MailForm
           preferences={{
@@ -66,6 +78,15 @@ export default async function SettingsPage() {
             digestFrequency: digest?.frequency === "daily" ? "daily" : "weekly"
           }}
         />
+
+        {/* An installation with no VAPID keys has no push channel at all, and a switch that
+            cannot do anything is worse than no switch. */}
+        {pushEnabled() ? (
+          <>
+            <Separator className="my-5" />
+            <PushForm vapidPublicKey={env().VAPID_PUBLIC_KEY as string} />
+          </>
+        ) : null}
       </Card>
     </div>
   );

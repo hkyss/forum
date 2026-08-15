@@ -2,9 +2,9 @@ import { PgBoss } from "pg-boss";
 import { env } from "../env";
 
 /**
- * Очередь фоновых задач живёт в том же Postgres, что и форум — см. ADR 0001.
- * Веб-процесс только кладёт задачи; забирает их отдельный воркер, поэтому здесь
- * выключены и обслуживание, и расписание.
+ * The background job queue lives in the same Postgres as the forum — see ADR 0001. The web
+ * process only enqueues jobs; a separate worker takes them, which is why both maintenance and
+ * scheduling are switched off here.
  */
 export const QUEUE = {
   sendEmail: "email.send",
@@ -13,6 +13,7 @@ export const QUEUE = {
   rebuildCounters: "counters.rebuild",
   awardBadges: "badges.award",
   sendDigest: "digest.send",
+  embedTopic: "topic.embed",
   pruneExpired: "maintenance.prune"
 } as const;
 
@@ -25,7 +26,7 @@ export type SendEmailJob = {
   subject: string;
   html: string;
   text: string;
-  /** Токен отписки; подставляется в заголовок List-Unsubscribe. */
+  /** The unsubscribe token; goes into the List-Unsubscribe header. */
   unsubscribeToken?: string;
 };
 
@@ -40,12 +41,15 @@ export type FanOutPostJob = {
   postId: string;
   topicId: string;
   authorId: string;
-  /** Упоминания, вытащенные из markdown при публикации. */
+  /** Mentions pulled out of the markdown at publish time. */
   mentionedUserIds: string[];
   isFirstPost: boolean;
 };
 
 export type AwardBadgesJob = { userId: string };
+
+/** Without a topic id it is the backfill pass: whatever has no vector, or a stale one. */
+export type EmbedTopicJob = { topicId?: string };
 
 export type JobPayloads = {
   [QUEUE.sendEmail]: SendEmailJob;
@@ -53,7 +57,8 @@ export type JobPayloads = {
   [QUEUE.fanOutPost]: FanOutPostJob;
   [QUEUE.rebuildCounters]: { scope: "all" | "topic"; topicId?: string };
   [QUEUE.awardBadges]: AwardBadgesJob;
-  /** Обход всех, кому пора: частоту решает настройка самого участника. */
+  [QUEUE.embedTopic]: EmbedTopicJob;
+  /** A pass over everyone who is due: the frequency comes from each member's own setting. */
   [QUEUE.sendDigest]: Record<string, never>;
   [QUEUE.pruneExpired]: Record<string, never>;
 };
@@ -61,8 +66,8 @@ export type JobPayloads = {
 const globalForQueue = globalThis as unknown as { __forumBoss?: PgBoss };
 
 /**
- * Создаёт клиент очереди для веб-процесса. Воркер поднимает собственный
- * экземпляр с обслуживанием и расписанием — см. worker/index.ts.
+ * Creates the queue client for the web process. The worker brings up its own instance with
+ * maintenance and scheduling — see worker/index.ts.
  */
 export async function getBoss(): Promise<PgBoss> {
   if (!globalForQueue.__forumBoss) {
@@ -74,8 +79,8 @@ export async function getBoss(): Promise<PgBoss> {
     });
     boss.on("error", (error: unknown) => console.error("[queue]", error));
     await boss.start();
-    // Очереди создаёт тот, кто первым до них дотянулся: веб-процесс не должен
-    // зависеть от того, поднимался ли когда-нибудь воркер.
+    // Whoever reaches them first creates the queues: the web process must not depend on
+    // whether a worker has ever been up.
     await ensureQueues(boss);
     globalForQueue.__forumBoss = boss;
   }
@@ -83,8 +88,8 @@ export async function getBoss(): Promise<PgBoss> {
 }
 
 /**
- * Кладёт задачу в очередь. Никогда не роняет вызывающий код: если очередь
- * недоступна, ошибка попадает в лог, а публикация поста не срывается.
+ * Puts a job on the queue. It never brings down its caller: if the queue is unavailable the
+ * error goes to the log and publishing a post is not derailed.
  */
 export async function enqueue<N extends QueueName>(
   name: N,
@@ -95,12 +100,12 @@ export async function enqueue<N extends QueueName>(
     const boss = await getBoss();
     return await boss.send(name, data as object, options ?? {});
   } catch (error) {
-    console.error(`[queue] не удалось поставить задачу ${name}`, error);
+    console.error(`[queue] could not enqueue job ${name}`, error);
     return null;
   }
 }
 
-/** Очереди в pg-boss v12 должны существовать до первой отправки. */
+/** Queues in pg-boss v12 have to exist before the first send. */
 export async function ensureQueues(boss: PgBoss): Promise<void> {
   for (const name of ALL_QUEUES) {
     await boss.createQueue(name);

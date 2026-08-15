@@ -10,8 +10,9 @@ import {
   toggleIgnore
 } from "@/lib/messaging/write";
 import { getViewer } from "@/lib/permissions";
+import { err, type ForumError } from "@/lib/errors";
 
-type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+type Result<T = object> = ({ ok: true } & T) | { ok: false; error: ForumError };
 
 const startSchema = z.object({
   usernames: z.array(z.string().min(1)).min(1).max(10),
@@ -23,7 +24,7 @@ export async function startConversationAction(
   input: unknown
 ): Promise<Result<{ conversationId: string }>> {
   const parsed = startSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Заполните тему и текст" };
+  if (!parsed.success) return { ok: false, error: err("subjectAndBodyMissing") };
 
   const result = await startConversation(await getViewer(), parsed.data);
   if (!result.ok) return { ok: false, error: result.error };
@@ -39,7 +40,7 @@ const sendSchema = z.object({
 
 export async function sendMessageAction(input: unknown): Promise<Result> {
   const parsed = sendSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const result = await sendMessage(await getViewer(), parsed.data);
   if (!result.ok) return { ok: false, error: result.error };

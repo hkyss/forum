@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
@@ -9,6 +10,8 @@ import { Field, Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth/client";
 
 export function SignInForm({ nextUrl }: { nextUrl: string }) {
+  const t = useTranslations("auth");
+  const errors = useTranslations("errors");
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -25,13 +28,9 @@ export function SignInForm({ nextUrl }: { nextUrl: string }) {
     setPending(false);
 
     if (failure) {
-      // Better Auth различает «неверный пароль» и «почта не подтверждена»,
-      // и второе стоит показать честно — иначе человек не поймёт, что делать.
-      setError(
-        failure.status === 403
-          ? "Подтвердите адрес почты — мы отправили письмо при регистрации"
-          : "Неверная почта или пароль"
-      );
+      // Better Auth tells "wrong password" apart from "email not confirmed", and the second
+      // is worth showing honestly — otherwise the person cannot tell what to do next.
+      setError(failure.status === 403 ? t("confirmFirst") : errors("invalidCredentials"));
       return;
     }
 
@@ -43,7 +42,7 @@ export function SignInForm({ nextUrl }: { nextUrl: string }) {
     <form onSubmit={submit} className="mt-5 space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <Field label="Электронная почта" htmlFor="email">
+      <Field label={t("email")} htmlFor="email">
         <Input
           id="email"
           type="email"
@@ -54,7 +53,7 @@ export function SignInForm({ nextUrl }: { nextUrl: string }) {
         />
       </Field>
 
-      <Field label="Пароль" htmlFor="password">
+      <Field label={t("password")} htmlFor="password">
         <Input
           id="password"
           type="password"
@@ -66,12 +65,12 @@ export function SignInForm({ nextUrl }: { nextUrl: string }) {
       </Field>
 
       <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Входим…" : "Войти"}
+        {pending ? t("signingIn") : t("signInTitle")}
       </Button>
 
       <p className="text-center text-sm">
         <Link href="/forgot-password" className="text-muted-foreground hover:text-foreground">
-          Забыли пароль?
+          {t("forgotPassword")}
         </Link>
       </p>
     </form>

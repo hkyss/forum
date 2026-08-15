@@ -19,8 +19,11 @@ import { publish } from "../realtime/hub";
 
 type NotificationType = (typeof notificationTypeEnum.enumValues)[number];
 
-/** По умолчанию в интерфейс уходит всё, письмом — только адресное. */
-const DEFAULTS: Record<NotificationType, { inApp: boolean; email: boolean; push: boolean }> = {
+/** By default everything goes to the interface; only what is addressed to you goes by mail. */
+export const DEFAULT_CHANNELS: Record<
+  NotificationType,
+  { inApp: boolean; email: boolean; push: boolean }
+> = {
   reply: { inApp: true, email: true, push: false },
   quote: { inApp: true, email: true, push: false },
   mention: { inApp: true, email: true, push: true },
@@ -35,8 +38,8 @@ const DEFAULTS: Record<NotificationType, { inApp: boolean; email: boolean; push:
 };
 
 /**
- * Запись уведомления и немедленный сигнал открытым вкладкам. Одна точка, через
- * которую проходят все уведомления, — поэтому колокольчик не может отстать.
+ * Writing a notification and signalling open tabs at once. One point every notification goes
+ * through — which is why the bell cannot fall behind.
  */
 async function store(values: typeof notification.$inferInsert): Promise<void> {
   await db.insert(notification).values(values);
@@ -56,10 +59,10 @@ async function channelsFor(userId: string, type: NotificationType) {
     .where(and(eq(notificationPreference.userId, userId), eq(notificationPreference.type, type)))
     .limit(1);
 
-  return row ?? { ...DEFAULTS[type], userId, type };
+  return row ?? { ...DEFAULT_CHANNELS[type], userId, type };
 }
 
-/** Токен отписки постоянен: ссылка из старого письма обязана продолжать работать. */
+/** The unsubscribe token is permanent: a link from an old letter has to keep working. */
 async function unsubscribeTokenFor(userId: string): Promise<string> {
   const [existing] = await db
     .select({ token: unsubscribeToken.token })
@@ -75,8 +78,8 @@ async function unsubscribeTokenFor(userId: string): Promise<string> {
 }
 
 /**
- * Разбор одного опубликованного поста: кому он адресован и по каким каналам.
- * Работает в воркере, поэтому публикация ответа не ждёт рассылки.
+ * Working out one published post: who it is addressed to and over which channels. It runs in
+ * the worker, so publishing a reply does not wait for the fan-out.
  */
 export async function fanOutPost(job: FanOutPostJob): Promise<void> {
   const [row] = await db
@@ -97,7 +100,7 @@ export async function fanOutPost(job: FanOutPostJob): Promise<void> {
     .where(eq(post.id, job.postId))
     .limit(1);
 
-  // Пост на премодерации не порождает уведомлений: его ещё никто не видит.
+  // A post awaiting review raises no notifications: nobody can see it yet.
   if (!row || row.moderationState !== "approved") return;
 
   const url = `${appUrl()}/t/${row.topicSlug}#post-${row.position}`;
@@ -105,8 +108,8 @@ export async function fanOutPost(job: FanOutPostJob): Promise<void> {
 
   const recipients = new Map<string, NotificationType>();
 
-  // Упоминание сильнее подписки: если человек и упомянут, и подписан — он
-  // получает одно уведомление, и именно об упоминании.
+  // A mention outranks a subscription: someone both mentioned and subscribed gets one
+  // notification, and it is the mention.
   for (const id of job.mentionedUserIds) {
     if (id !== job.authorId) recipients.set(id, "mention");
   }
@@ -144,7 +147,7 @@ export async function fanOutPost(job: FanOutPostJob): Promise<void> {
 
   if (recipients.size === 0) return;
 
-  // Игнор действует и здесь: заигнорировавший не получает уведомлений от автора.
+  // An ignore holds here too: whoever placed it receives no notifications from that author.
   const ignoring = await db
     .select({ userId: ignoredUser.userId })
     .from(ignoredUser)
@@ -191,14 +194,14 @@ export async function fanOutPost(job: FanOutPostJob): Promise<void> {
       const token = await unsubscribeTokenFor(person.id);
       const subject =
         type === "mention"
-          ? `${row.authorName} упомянул вас: ${row.topicTitle}`
-          : `Новый ответ: ${row.topicTitle}`;
+          ? `${row.authorName} mentioned you: ${row.topicTitle}`
+          : `New reply: ${row.topicTitle}`;
 
       await sendLetter({
         to: person.email,
         subject,
-        body: `${row.authorName} написал в теме «${row.topicTitle}»:\n\n${excerpt}`,
-        action: { label: "Открыть обсуждение", url },
+        body: `${row.authorName} wrote in "${row.topicTitle}":\n\n${excerpt}`,
+        action: { label: "Open the discussion", url },
         unsubscribeToken: token
       });
     }
@@ -219,7 +222,7 @@ export async function fanOutPost(job: FanOutPostJob): Promise<void> {
     .where(eq(topic.id, job.topicId));
 }
 
-/** Точечное уведомление: реакция, решение, действие модератора, бейдж. */
+/** A pinpoint notification: a reaction, a solution, a moderator action, a badge. */
 export async function notifyOne(input: {
   userId: string;
   actorId?: string | null;

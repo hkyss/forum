@@ -1,20 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { buildKey, isSafeKey } from "./index";
 
-describe("ключ объекта", () => {
-  it("раскладывается по виду и месяцу", () => {
+describe("object key", () => {
+  it("lays out by kind and month", () => {
     const key = buildKey("attachment", "png");
 
     expect(key).toMatch(/^attachment\/\d{4}-\d{2}\/[a-f0-9]{32}\.png$/);
   });
 
-  it("не переиспользуется", () => {
+  it("is never reused", () => {
     const keys = new Set(Array.from({ length: 50 }, () => buildKey("avatar", "webp")));
 
     expect(keys.size).toBe(50);
   });
 
-  it("не даёт расширению вписать в ключ путь", () => {
+  it("stops an extension writing a path into the key", () => {
     const key = buildKey("attachment", ".../etc/passwd");
 
     expect(key).not.toContain("/etc/");
@@ -22,26 +22,26 @@ describe("ключ объекта", () => {
     expect(isSafeKey(key)).toBe(true);
   });
 
-  it("приводит расширение к нижнему регистру", () => {
+  it("lower-cases the extension", () => {
     expect(buildKey("attachment", "PNG")).toMatch(/\.png$/);
     expect(isSafeKey(buildKey("attachment", "PNG"))).toBe(true);
   });
 });
 
-describe("проверка ключа перед чтением", () => {
-  it("пропускает нормальный ключ", () => {
+describe("checking a key before reading", () => {
+  it("lets a normal key through", () => {
     expect(isSafeKey("attachment/2026-08/abc123.png")).toBe(true);
     expect(isSafeKey("avatar/2026-01/deadbeef.webp")).toBe(true);
   });
 
-  it("не выпускает за пределы хранилища", () => {
+  it("does not let anything out of the store", () => {
     expect(isSafeKey("../../etc/passwd")).toBe(false);
     expect(isSafeKey("attachment/../../secret")).toBe(false);
     expect(isSafeKey("/etc/passwd")).toBe(false);
     expect(isSafeKey("attachment\\windows\\path")).toBe(false);
   });
 
-  it("отвергает пустое, слишком длинное и с посторонними символами", () => {
+  it("rejects empty, over-long and foreign-character keys", () => {
     expect(isSafeKey("")).toBe(false);
     expect(isSafeKey("a".repeat(201))).toBe(false);
     expect(isSafeKey("attachment/файл.png")).toBe(false);

@@ -2,13 +2,16 @@
 
 import { Bell } from "lucide-react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 /**
- * Счётчик непрочитанного. Первое значение приходит с сервера при рендере, потом
- * поток SSE присылает обновления — опроса по таймеру нет.
+ * The unread counter. The first value arrives from the server on render, then an SSE stream
+ * pushes updates — nothing polls on a timer.
  */
 export function NotificationBell({ initialUnread }: { initialUnread: number }) {
+  const t = useTranslations("common");
+  const nav = useTranslations("nav");
   const [unread, setUnread] = useState(initialUnread);
 
   useEffect(() => {
@@ -19,18 +22,22 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
         const payload = JSON.parse(event.data) as { unread?: number };
         if (typeof payload.unread === "number") setUnread(payload.unread);
       } catch {
-        // Некорректное событие пропускаем: счётчик просто не обновится.
+        // A malformed event is skipped: the counter simply does not update.
       }
     };
 
-    // Браузер переподключается сам; закрывать поток вручную не нужно.
+    // The browser reconnects by itself; the stream needs no manual closing.
     return () => source.close();
   }, []);
 
   return (
     <Link
       href="/notifications"
-      aria-label={unread > 0 ? `Уведомления, непрочитанных: ${unread}` : "Уведомления"}
+      aria-label={
+        unread > 0
+          ? t("withUnread", { label: nav("notifications"), count: unread })
+          : nav("notifications")
+      }
       className="relative inline-flex size-9 items-center justify-center rounded-md hover:bg-muted"
     >
       <Bell className="size-4" />

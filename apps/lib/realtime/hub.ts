@@ -1,11 +1,11 @@
 import { sql as rawSql } from "../db";
 
 /**
- * Живые события форума. Postgres рассылает их через NOTIFY, а процесс держит
- * ровно одно подключение LISTEN и раздаёт полученное открытым SSE-соединениям.
+ * The forum's live events. Postgres distributes them over NOTIFY, and the process holds
+ * exactly one LISTEN connection and hands what arrives to the open SSE connections.
  *
- * Один LISTEN на процесс, а не на читателя — иначе сотня открытых вкладок
- * превращается в сотню соединений к БД и упирается в max_connections.
+ * One LISTEN per process rather than per reader — otherwise a hundred open tabs become a
+ * hundred database connections and run into max_connections.
  */
 export const CHANNEL = "forum_events";
 
@@ -41,7 +41,7 @@ async function ensureListening(): Promise<void> {
     });
   } catch (error) {
     current.started = false;
-    console.error("[realtime] не удалось подписаться на канал", error);
+    console.error("[realtime] could not subscribe to the channel", error);
   }
 }
 
@@ -52,11 +52,11 @@ export async function subscribe(listener: Listener): Promise<() => void> {
   return () => current.listeners.delete(listener);
 }
 
-/** Отправка события. Молча ничего не делает, если БД недоступна. */
+/** Sending an event. It silently does nothing if the database is unavailable. */
 export async function publish(event: ForumEvent): Promise<void> {
   try {
     await rawSql`select pg_notify(${CHANNEL}, ${JSON.stringify(event)})`;
   } catch (error) {
-    console.error("[realtime] не удалось отправить событие", error);
+    console.error("[realtime] could not send the event", error);
   }
 }

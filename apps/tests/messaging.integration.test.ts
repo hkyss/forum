@@ -1,7 +1,6 @@
 /**
- * Личное общение против настоящей базы. Главное, что здесь проверяется, —
- * односторонний игнор: он обязан останавливать отправителя и не оставлять
- * получателю ни одного сообщения.
+ * Private exchange against a real database. What is really being checked is that ignore works
+ * one way: it has to stop the sender and leave the person who placed it not one message.
  */
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -76,8 +75,8 @@ afterAll(async () => {
   await rawSql.end();
 });
 
-describe("диалоги", () => {
-  it("заводится и виден обоим собеседникам", async () => {
+describe("conversations", () => {
+  it("is created and visible to both people", async () => {
     const result = await startConversation(viewerFor("anna"), {
       usernames: [`${RUN}-boris`],
       subject: "Первый разговор",
@@ -96,20 +95,20 @@ describe("диалоги", () => {
     expect(forBoris?.canWrite).toBe(true);
   });
 
-  it("посторонний не видит чужую переписку", async () => {
+  it("an outsider does not see somebody else's exchange", async () => {
     const [id] = conversationIds;
     const forClara = await getConversation(viewerFor("clara"), id);
 
     expect(forClara).toBeNull();
   });
 
-  it("непрочитанным считается только у получателя", async () => {
-    // Автор прочитал то, что сам отправил; собеседник — ещё нет.
+  it("counts as unread only for the recipient", async () => {
+    // The author has read what they sent themselves; the other side has not.
     expect(await unreadConversations(viewerFor("anna"))).toBe(0);
     expect(await unreadConversations(viewerFor("boris"))).toBe(1);
   });
 
-  it("ответ виден в списке диалогов отправителя", async () => {
+  it("a reply shows in the sender's conversation list", async () => {
     const [id] = conversationIds;
 
     const sent = await sendMessage(viewerFor("boris"), {
@@ -125,7 +124,7 @@ describe("диалоги", () => {
     expect(thread?.participants.map((person) => person.username)).toEqual([`${RUN}-anna`]);
   });
 
-  it("нельзя написать самому себе", async () => {
+  it("you cannot write to yourself", async () => {
     const result = await startConversation(viewerFor("anna"), {
       usernames: [`${RUN}-anna`],
       subject: "Сам с собой",
@@ -135,7 +134,7 @@ describe("диалоги", () => {
     expect(result.ok).toBe(false);
   });
 
-  it("несуществующий собеседник называется поимённо", async () => {
+  it("a non-existent recipient is named", async () => {
     const result = await startConversation(viewerFor("anna"), {
       usernames: ["никого-такого-нет"],
       subject: "В пустоту",
@@ -144,12 +143,12 @@ describe("диалоги", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("никого-такого-нет");
+    expect(String(result.error.params?.names)).toContain("никого-такого-нет");
   });
 });
 
-describe("игнор", () => {
-  it("останавливает новый диалог от заигнорированного", async () => {
+describe("ignoring", () => {
+  it("stops a new conversation from the ignored person", async () => {
     const ignore = await toggleIgnore(viewerFor("clara"), `${RUN}-anna`);
     expect(ignore.ok && ignore.value.ignored).toBe(true);
 
@@ -161,12 +160,12 @@ describe("игнор", () => {
 
     expect(attempt.ok).toBe(false);
 
-    // Ни одного диалога у Клары от этой попытки появиться не должно.
+    // Clara must not gain a single conversation from that attempt.
     const list = await listConversations(viewerFor("clara"));
     expect(list).toHaveLength(0);
   });
 
-  it("действует в одну сторону: заигнорировавший писать может", async () => {
+  it("acts one way: whoever placed it may still write", async () => {
     const result = await startConversation(viewerFor("clara"), {
       usernames: [`${RUN}-anna`],
       subject: "А в эту сторону можно",
@@ -177,7 +176,7 @@ describe("игнор", () => {
     if (result.ok) conversationIds.push(result.value.conversationId);
   });
 
-  it("снимается тем же действием", async () => {
+  it("is lifted by the same action", async () => {
     const removed = await toggleIgnore(viewerFor("clara"), `${RUN}-anna`);
     expect(removed.ok && removed.value.ignored).toBe(false);
 
@@ -191,7 +190,7 @@ describe("игнор", () => {
     if (attempt.ok) conversationIds.push(attempt.value.conversationId);
   });
 
-  it("модератора игнорировать нельзя", async () => {
+  it("a moderator cannot be ignored", async () => {
     await db.update(user).set({ role: "moderator" }).where(eq(user.id, ids.boris));
 
     const attempt = await toggleIgnore(viewerFor("clara"), `${RUN}-boris`);

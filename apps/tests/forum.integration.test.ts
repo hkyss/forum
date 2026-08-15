@@ -1,10 +1,10 @@
 /**
- * Интеграционные тесты бьют по настоящему Postgres. Именно здесь ломаются
- * форумы: в правах доступа, в счётчиках и в нумерации сообщений — то есть в
- * местах, которые юнит-тест с подменённой БД не проверяет.
+ * The integration tests hit a real Postgres. This is where forums actually break: in access
+ * rights, in counters and in post numbering — the places a unit test with a stubbed database
+ * never reaches.
  *
- * Каждый тест создаёт свои данные с уникальными слагами и убирает их за собой,
- * поэтому набор можно гонять на живой базе разработки.
+ * Every test makes its own data under unique slugs and clears up after itself, so the suite can
+ * be run against a live development database.
  */
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -91,8 +91,8 @@ afterAll(async () => {
   await rawSql.end();
 });
 
-describe("создание темы", () => {
-  it("заводит тему с первым сообщением и считает его нулевым номером ленты", async () => {
+describe("creating a topic", () => {
+  it("creates a topic with a first post and counts it as position one", async () => {
     const viewer = asViewer(memberId, "member");
 
     const result = await createTopic(viewer, {
@@ -115,7 +115,7 @@ describe("создание темы", () => {
     expect(posts[0].position).toBe(1);
   });
 
-  it("не пускает участника в категорию для модераторов", async () => {
+  it("keeps a member out of a moderators-only category", async () => {
     const result = await createTopic(asViewer(memberId, "member"), {
       categorySlug: `${RUN}-staff`,
       title: "Не должна появиться",
@@ -126,8 +126,8 @@ describe("создание темы", () => {
   });
 });
 
-describe("ответы в теме", () => {
-  it("нумерует сообщения подряд и двигает счётчики", async () => {
+describe("replies in a topic", () => {
+  it("numbers posts consecutively and moves the counters", async () => {
     const viewer = asViewer(memberId, "member");
 
     const created = await createTopic(viewer, {
@@ -152,7 +152,7 @@ describe("ответы в теме", () => {
     expect(after.bumpedAt.getTime()).toBeGreaterThanOrEqual(after.createdAt.getTime());
   });
 
-  it("параллельные ответы получают разные номера", async () => {
+  it("concurrent replies get different positions", async () => {
     const viewer = asViewer(memberId, "member");
 
     const created = await createTopic(viewer, {
@@ -166,7 +166,7 @@ describe("ответы в теме", () => {
     const [row] = await db.select().from(topic).where(eq(topic.slug, created.value.slug));
     createdTopicIds.push(row.id);
 
-    // Блокировка строки темы обязана сериализовать именно эти вставки.
+    // Locking the topic row is what has to serialise exactly these inserts.
     const results = await Promise.all([
       createPost(viewer, { topicId: row.id, body: "Одновременно раз." }),
       createPost(viewer, { topicId: row.id, body: "Одновременно два." }),
@@ -185,8 +185,8 @@ describe("ответы в теме", () => {
   });
 });
 
-describe("видимость категорий в лентах", () => {
-  it("тема из закрытой категории не попадает в ленту участнику", async () => {
+describe("category visibility in feeds", () => {
+  it("a topic from a closed category never reaches a member's feed", async () => {
     const moderator = asViewer(moderatorId, "moderator");
 
     const created = await createTopic(moderator, {

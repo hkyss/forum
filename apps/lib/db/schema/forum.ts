@@ -21,14 +21,14 @@ import {
   roleEnum
 } from "./enums";
 
-/** Полнотекстовый вектор Postgres. Заполняется самой БД, приложение его не пишет. */
+/** A Postgres full-text vector. The database fills it in; the application never writes it. */
 export const tsvector = customType<{ data: string; driverData: string }>({
   dataType: () => "tsvector"
 });
 
 /**
- * Раздел форума. Глубина ограничена двумя уровнями намеренно: это позволяет
- * решать вопрос доступа без рекурсии по дереву.
+ * A section of the forum. The depth is limited to two levels on purpose: it lets access be
+ * decided without recursion over a tree.
  */
 export const category = pgTable(
   "categories",
@@ -44,10 +44,10 @@ export const category = pgTable(
     icon: text("icon"),
     position: integer("position").notNull().default(0),
     mode: categoryModeEnum("mode").notNull().default("discussion"),
-    /** Список или галерея. Не зависит от режима — см. CONTEXT.md. */
+    /** List or gallery. Independent of the mode — see CONTEXT.md. */
     view: categoryViewEnum("view").notNull().default("list"),
 
-    /** Минимальная роль для каждого из трёх действий. См. ADR 0003. */
+    /** The minimum role for each of the three actions. See ADR 0003. */
     minRoleRead: roleEnum("min_role_read").notNull().default("guest"),
     minRoleCreateTopic: roleEnum("min_role_create_topic").notNull().default("member"),
     minRoleReply: roleEnum("min_role_reply").notNull().default("member"),
@@ -68,7 +68,7 @@ export const category = pgTable(
   ]
 );
 
-/** Модератор конкретной категории. Глобальные модераторы сюда не попадают. */
+/** A moderator of one category. Global moderators do not appear here. */
 export const categoryModerator = pgTable(
   "category_moderators",
   {
@@ -117,24 +117,23 @@ export const topic = pgTable(
     isLocked: boolean("is_locked").notNull().default(false),
 
     /**
-     * Обложка для галерейного вида: первая картинка первого поста. Хранится, а
-     * не выбирается на чтении — иначе список тем разбирал бы markdown каждой.
+     * The cover for the gallery view: the first image of the first post. Stored rather than
+     * derived on read — otherwise a topic list would parse every topic's markdown.
      */
     coverUrl: text("cover_url"),
 
-    /** Решение существует только в категориях в режиме qa. */
+    /** A solution exists only in categories whose mode is qa. */
     solutionPostId: uuid("solution_post_id"),
     solvedAt: timestamp("solved_at", { withTimezone: true }),
 
     postsCount: integer("posts_count").notNull().default(0),
     viewsCount: integer("views_count").notNull().default(0),
-    reactionsCount: integer("reactions_count").notNull().default(0),
     participantsCount: integer("participants_count").notNull().default(1),
 
     lastPostAt: timestamp("last_post_at", { withTimezone: true }).notNull().defaultNow(),
     lastPostId: uuid("last_post_id"),
     lastPosterId: text("last_poster_id").references(() => user.id, { onDelete: "set null" }),
-    /** Момент, по которому лента сортируется. Отличается от lastPostAt при склейке тем. */
+    /** The moment the feed sorts by. Differs from lastPostAt when topics are merged. */
     bumpedAt: timestamp("bumped_at", { withTimezone: true }).notNull().defaultNow(),
 
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -142,27 +141,43 @@ export const topic = pgTable(
     deleteReason: text("delete_reason"),
 
     /**
-     * Тема, в которую эту влили. Сама строка остаётся навсегда: по её адресу
-     * ходят ссылки из поисковиков и чужих сообщений, и они обязаны приводить
-     * туда, где теперь лежит разговор.
+     * The topic this one was merged into. The row itself stays forever: links from search
+     * engines and from other people's posts travel to its address, and they have to lead to
+     * wherever the conversation now lives.
      */
     mergedIntoId: uuid("merged_into_id").references((): AnyPgColumn => topic.id, {
       onDelete: "set null"
     }),
     mergedAt: timestamp("merged_at", { withTimezone: true }),
 
+    /**
+     * The topic this one repeats.
+     *
+     * Not the same thing as a merge, and deliberately so. A merge moves the posts and leaves an
+     * address behind; a duplicate leaves everything where it is. The topic stays readable and
+     * keeps its replies — which frequently hold something the original never got — and gains a
+     * lock and a pointer. Which of the two a moderator wants depends on whether the second
+     * conversation is worth keeping, and only they can answer that.
+     */
+    duplicateOfId: uuid("duplicate_of_id").references((): AnyPgColumn => topic.id, {
+      onDelete: "set null"
+    }),
+    markedDuplicateAt: timestamp("marked_duplicate_at", { withTimezone: true }),
+
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 
     searchVector: tsvector("search_vector").generatedAlwaysAs(
-      (): ReturnType<typeof sql> => sql`to_tsvector('russian', coalesce(${topic.title}, ''))`
+      (): ReturnType<typeof sql> => sql`to_tsvector('forum_search', coalesce(${topic.title}, ''))`
     )
   },
   (t) => [
     uniqueIndex("topics_slug_key").on(t.slug),
-    // Главный индекс списка тем: закреплённые сверху, дальше по свежести.
+    // The main index for a topic list: pinned on top, then by recency.
     index("topics_category_feed_idx").on(t.categoryId, t.state, t.isPinned, t.bumpedAt),
     index("topics_feed_idx").on(t.state, t.bumpedAt),
+    // The "most discussed" sort: same leading columns as the feed, ordered by volume instead.
+    index("topics_discussed_idx").on(t.state, t.isPinned, t.postsCount),
     index("topics_author_idx").on(t.authorId, t.createdAt),
     index("topics_search_idx").using("gin", t.searchVector),
     index("topics_title_trgm_idx").using("gin", sql`${t.title} gin_trgm_ops`)
@@ -192,13 +207,13 @@ export const post = pgTable(
     authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
 
     /**
-     * Монотонный номер поста внутри темы, начиная с 1. Он же — якорь постоянной
-     * ссылки и точка отсчёта прочитанного. См. ADR 0002.
+     * A monotonic post position within the topic, starting at 1. It is also the anchor of a
+     * permanent link and the reference point for what has been read. See ADR 0002.
      */
     position: integer("position").notNull(),
 
     bodyMarkdown: text("body_markdown").notNull(),
-    /** Отрендеренный и просанитизированный HTML. Кэш, восстановимый из markdown. */
+    /** Rendered and sanitised HTML. A cache, rebuildable from the markdown. */
     bodyHtml: text("body_html").notNull(),
 
     replyToPostId: uuid("reply_to_post_id").references((): AnyPgColumn => post.id, {
@@ -223,7 +238,8 @@ export const post = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 
     searchVector: tsvector("search_vector").generatedAlwaysAs(
-      (): ReturnType<typeof sql> => sql`to_tsvector('russian', coalesce(${post.bodyMarkdown}, ''))`
+      (): ReturnType<typeof sql> =>
+        sql`to_tsvector('forum_search', coalesce(${post.bodyMarkdown}, ''))`
     )
   },
   (t) => [
@@ -235,7 +251,7 @@ export const post = pgTable(
   ]
 );
 
-/** История правок. Хранит текст ДО правки, поэтому текущая версия живёт только в post. */
+/** Edit history. It keeps the text from BEFORE an edit, so the current version lives only in post. */
 export const postRevision = pgTable(
   "post_revisions",
   {

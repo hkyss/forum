@@ -2,24 +2,33 @@ import { Flag, History, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { ApprovePostButton, ResolveReportButtons } from "@/components/moderation/queue-actions";
 import { TimeAgo } from "@/components/forum/time-ago";
 import { Badge, Card, EmptyState } from "@/components/ui/card";
 import { moderationQueue } from "@/lib/moderation/actions";
-import { REASON_LABEL, TARGET_LABEL, type ReportTargetType } from "@/lib/moderation/labels";
+import type { ReportTargetType } from "@/lib/moderation/labels";
 import { describeTarget } from "@/lib/moderation/target";
 import { getViewer } from "@/lib/permissions";
 import { truncate } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Модерация" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("nav");
+  return { title: t("moderation"), robots: { index: false } };
+}
 
 export default async function ModerationPage() {
+  const [t, nav, report] = await Promise.all([
+    getTranslations("moderation"),
+    getTranslations("nav"),
+    getTranslations("report")
+  ]);
   const viewer = await getViewer();
   if (viewer.role !== "moderator" && viewer.role !== "admin") notFound();
 
   const { reports, pending, recent } = await moderationQueue(viewer);
 
-  // Модератору нужно видеть, на что жалуются, а не тип с идентификатором.
+  // A moderator needs to see what is being reported, not a type and an identifier.
   const targets = new Map(
     (
       await Promise.all(
@@ -36,27 +45,29 @@ export default async function ModerationPage() {
   );
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <h1 className="text-xl font-semibold">Модерация</h1>
+    <div className="space-y-6">
+      <h1 className="font-serif text-2xl font-semibold tracking-tight">{nav("moderation")}</h1>
 
       <section className="space-y-2">
         <h2 className="flex items-center gap-2 text-sm font-medium">
-          <Flag className="size-4" /> Жалобы
+          <Flag className="size-4" /> {t("reports")}
           {reports.length ? <Badge tone="danger">{reports.length}</Badge> : null}
         </h2>
 
         <Card className="divide-y divide-border">
           {reports.length === 0 ? (
-            <EmptyState title="Открытых жалоб нет" className="py-8" />
+            <EmptyState title={t("noOpenReports")} className="py-8" />
           ) : (
             reports.map((item) => (
               <div key={item.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm">
-                    <Badge tone="warning">{REASON_LABEL[item.reason] ?? item.reason}</Badge>{" "}
+                    <Badge tone="warning">{report(`reasons.${item.reason}`)}</Badge>{" "}
                     <span className="text-muted-foreground">
-                      на {TARGET_LABEL[item.targetType as ReportTargetType] ?? item.targetType} от{" "}
-                      {item.reporterName ?? "неизвестного"}
+                      {t("onTargetFrom", {
+                        target: report(`targets.${item.targetType as ReportTargetType}`),
+                        who: item.reporterName ?? t("unknown")
+                      })}
                     </span>
                   </p>
 
@@ -79,9 +90,7 @@ export default async function ModerationPage() {
                       ) : null}
                     </div>
                   ) : (
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Обжалованное уже удалено или недоступно
-                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">{t("targetGone")}</p>
                   )}
 
                   {item.details ? <p className="mt-2 text-sm">{item.details}</p> : null}
@@ -99,13 +108,13 @@ export default async function ModerationPage() {
 
       <section className="space-y-2">
         <h2 className="flex items-center gap-2 text-sm font-medium">
-          <ShieldCheck className="size-4" /> Ждут проверки
+          <ShieldCheck className="size-4" /> {t("awaitingReview")}
           {pending.length ? <Badge tone="warning">{pending.length}</Badge> : null}
         </h2>
 
         <Card className="divide-y divide-border">
           {pending.length === 0 ? (
-            <EmptyState title="Очередь премодерации пуста" className="py-8" />
+            <EmptyState title={t("queueEmpty")} className="py-8" />
           ) : (
             pending.map((item) => (
               <div key={item.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
@@ -118,7 +127,7 @@ export default async function ModerationPage() {
                   </Link>
                   <p className="mt-1 text-sm text-muted-foreground">{truncate(item.body, 200)}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {item.authorName ?? "неизвестный"} · <TimeAgo date={item.createdAt} />
+                    {item.authorName ?? t("unknown")} · <TimeAgo date={item.createdAt} />
                   </p>
                 </div>
 
@@ -131,18 +140,18 @@ export default async function ModerationPage() {
 
       <section className="space-y-2">
         <h2 className="flex items-center gap-2 text-sm font-medium">
-          <History className="size-4" /> Журнал действий
+          <History className="size-4" /> {t("auditLog")}
         </h2>
 
         <Card className="divide-y divide-border text-sm">
           {recent.length === 0 ? (
-            <EmptyState title="Действий пока не было" className="py-8" />
+            <EmptyState title={t("noActions")} className="py-8" />
           ) : (
             recent.map((item) => (
               <div key={item.id} className="flex flex-wrap items-center gap-2 px-4 py-2">
                 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{item.action}</code>
                 <span className="text-muted-foreground">
-                  {item.actorName ?? "система"}
+                  {item.actorName ?? t("system")}
                   {item.reason ? ` — ${item.reason}` : ""}
                 </span>
                 <span className="ml-auto text-xs text-muted-foreground">

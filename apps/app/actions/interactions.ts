@@ -10,6 +10,7 @@ import {
   toggleSubscription
 } from "@/lib/forum/interactions";
 import { getViewer } from "@/lib/permissions";
+import { err } from "@/lib/errors";
 
 const REACTIONS = ["like", "heart", "laugh", "tada", "confused", "eyes"] as const;
 
@@ -21,7 +22,7 @@ const reactionSchema = z.object({
 
 export async function toggleReactionAction(input: unknown) {
   const parsed = reactionSchema.safeParse(input);
-  if (!parsed.success) return { ok: false as const, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false as const, error: err("invalidData") };
 
   const viewer = await getViewer();
   const result = await toggleReaction(viewer, parsed.data);
@@ -39,7 +40,7 @@ const subscriptionSchema = z.object({
 
 export async function toggleSubscriptionAction(input: unknown) {
   const parsed = subscriptionSchema.safeParse(input);
-  if (!parsed.success) return { ok: false as const, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false as const, error: err("invalidData") };
 
   const viewer = await getViewer();
   const result = await toggleSubscription(viewer, parsed.data);
@@ -53,7 +54,7 @@ const bookmarkSchema = z.object({ postId: z.string().uuid(), path: z.string().op
 
 export async function toggleBookmarkAction(input: unknown) {
   const parsed = bookmarkSchema.safeParse(input);
-  if (!parsed.success) return { ok: false as const, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false as const, error: err("invalidData") };
 
   const viewer = await getViewer();
   const result = await toggleBookmark(viewer, parsed.data);
@@ -70,7 +71,7 @@ const noteSchema = z.object({
 
 export async function setBookmarkNoteAction(input: unknown) {
   const parsed = noteSchema.safeParse(input);
-  if (!parsed.success) return { ok: false as const, error: "Заметка слишком длинная" };
+  if (!parsed.success) return { ok: false as const, error: err("noteTooLong") };
 
   const viewer = await getViewer();
   const result = await setBookmarkNote(viewer, parsed.data);
@@ -84,7 +85,7 @@ const solutionSchema = z.object({ postId: z.string().uuid(), topicSlug: z.string
 
 export async function markSolutionAction(input: unknown) {
   const parsed = solutionSchema.safeParse(input);
-  if (!parsed.success) return { ok: false as const, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false as const, error: err("invalidData") };
 
   const viewer = await getViewer();
   const result = await markSolution(viewer, parsed.data);

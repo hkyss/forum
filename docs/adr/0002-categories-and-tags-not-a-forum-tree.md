@@ -1,23 +1,23 @@
-# Категории с тегами вместо дерева разделов
+# Categories with tags instead of a tree of boards
 
-Контент разложен по категориям глубиной не больше двух уровней плюс сквозные теги, а тема —
-плоская хронологическая лента постов. Ответ на конкретный пост существует как цитата со
-ссылкой, а не как узел дерева.
+Content is sorted into categories no more than two levels deep, plus crosswise tags, and a
+topic is a flat chronological feed of posts. A reply to a specific post exists as a quote with
+a link, not as a node in a tree.
 
-## Считанные альтернативы
+## Alternatives considered
 
-- **Классическое дерево разделов (phpBB).** Неограниченная вложенность форумов, тем и
-  подразделов. Отвергнуто: контент тонет в глубине, а навигация требует от человека знать
-  структуру заранее. Теги решают ту же задачу поперёк и дешевле.
-- **Древовидные ответы (Reddit/HN).** Отвергнуто: ломает главный сценарий форума — «покажи,
-  что нового с моего прошлого визита». В дереве «новое» размазано по веткам, пагинация
-  становится нетривиальной, а модерация ветки задевает всех её потомков.
+- **A classic board tree (phpBB).** Unlimited nesting of forums, topics and subsections.
+  Rejected: content drowns in the depth, and navigating it requires knowing the structure in
+  advance. Tags solve the same problem crosswise and more cheaply.
+- **Threaded replies (Reddit/HN).** Rejected: it breaks the forum's main scenario — "show me
+  what is new since my last visit". In a tree, "new" is smeared across branches, pagination
+  becomes non-trivial, and moderating a branch touches all of its descendants.
 
-## Последствия
+## Consequences
 
-- Позиция поста в теме — монотонно растущее число, поэтому «прочитано до N», пагинация и
-  постоянные ссылки на пост тривиальны.
-- Глубина категорий ограничена двумя уровнями намеренно: это позволяет проверять права
-  доступа без рекурсивных запросов.
-- Параллельные спор-ветки внутри одной темы не поддерживаются — их место занимает
-  разделение темы модератором.
+- A post's position in a topic is a monotonically increasing number, so "read up to N",
+  pagination and permanent links to a post are all trivial.
+- Category depth is limited to two levels on purpose: it lets access be decided without
+  recursive queries.
+- Parallel argument branches inside one topic are not supported — a
+  [topic split](0004-two-axes-mode-and-view.md) by a moderator takes their place.

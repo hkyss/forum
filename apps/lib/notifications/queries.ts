@@ -84,7 +84,7 @@ export async function markRead(viewer: Viewer, id: string): Promise<void> {
     .where(and(eq(notification.id, id), eq(notification.userId, viewer.user.id)));
 }
 
-/** Куда ведёт уведомление. Единственное место, где это решается. */
+/** Where a notification leads. The only place that decides it. */
 export function linkFor(item: NotificationItem): string {
   const slug = item.data.topicSlug as string | undefined;
   const position = item.data.position as number | undefined;
@@ -100,16 +100,20 @@ export function linkFor(item: NotificationItem): string {
   return "/notifications";
 }
 
-export const TYPE_LABEL: Record<string, string> = {
-  reply: "ответил в теме",
-  quote: "процитировал вас",
-  mention: "упомянул вас",
-  reaction: "отреагировал на сообщение",
-  solution: "отметил ваш ответ решением",
-  private_message: "написал вам",
-  watched_topic: "новое в отслеживаемой теме",
-  watched_category: "новая тема в категории",
-  moderation: "действие модератора",
-  badge: "новый бейдж",
-  report_resolved: "жалоба рассмотрена"
-};
+/**
+ * The notification kinds this forum can raise. Wording lives in the catalogue under
+ * `notifications.types`; this list only fixes which keys exist.
+ */
+export const NOTIFICATION_TYPES = [
+  "reply",
+  "quote",
+  "mention",
+  "reaction",
+  "solution",
+  "private_message",
+  "watched_topic",
+  "watched_category",
+  "moderation",
+  "badge",
+  "report_resolved"
+] as const;

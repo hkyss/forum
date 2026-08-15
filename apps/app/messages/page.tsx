@@ -1,5 +1,6 @@
 import { Mail, PenSquare } from "lucide-react";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { TimeAgo } from "@/components/forum/time-ago";
@@ -10,21 +11,25 @@ import { listConversations } from "@/lib/messaging/queries";
 import { getViewer } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Сообщения" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("nav");
+  return { title: t("messages"), robots: { index: false } };
+}
 
 export default async function MessagesPage() {
+  const [t, nav] = await Promise.all([getTranslations("messages"), getTranslations("nav")]);
   const viewer = await getViewer();
   if (!viewer.user) redirect("/sign-in?next=/messages");
 
   const conversations = await listConversations(viewer);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Сообщения</h1>
+        <h1 className="font-serif text-2xl font-semibold tracking-tight">{nav("messages")}</h1>
         <Button asChild size="sm">
           <Link href="/messages/new">
-            <PenSquare /> Написать
+            <PenSquare /> {t("write")}
           </Link>
         </Button>
       </div>
@@ -33,11 +38,11 @@ export default async function MessagesPage() {
         {conversations.length === 0 ? (
           <EmptyState
             icon={<Mail className="size-8" />}
-            title="Переписки пока нет"
-            description="Личные сообщения видны только их участникам."
+            title={t("empty")}
+            description={t("emptyHint")}
             action={
               <Button asChild size="sm">
-                <Link href="/messages/new">Написать первому</Link>
+                <Link href="/messages/new">{t("writeFirst")}</Link>
               </Button>
             }
           />
@@ -69,7 +74,8 @@ export default async function MessagesPage() {
                   {item.subject}
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {item.participants.map((person) => person.name).join(", ") || "участник удалён"}
+                  {item.participants.map((person) => person.name).join(", ") ||
+                    t("participantGone")}
                 </p>
               </div>
 

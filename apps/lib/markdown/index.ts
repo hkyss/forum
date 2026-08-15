@@ -7,12 +7,11 @@ import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 
 /**
- * Разметка постов. Хранится markdown, отдаётся санитизированный HTML — поэтому
- * ни один пользовательский ввод не попадает в разметку неочищенным, и здесь
- * единственное место, где это гарантируется.
+ * Post markup. Markdown is stored, sanitised HTML is served — so no user input reaches the
+ * markup uncleaned, and this is the only place where that is guaranteed.
  */
 
-/** Имя участника в упоминании: латиница, цифры, дефис, подчёркивание. */
+/** A member's name in a mention: Latin letters, digits, a dash, an underscore. */
 const MENTION_PATTERN = /(^|[\s(])@([a-z0-9][a-z0-9_-]{1,29})\b/gi;
 
 type MdNode = {
@@ -25,9 +24,9 @@ type MdNode = {
 };
 
 /**
- * Превращает @username в ссылку на профиль. Работает на дереве, а не на строке:
- * текст внутри код-блоков лежит в узлах code/inlineCode, куда обход не заходит,
- * и «@» в примере кода остаётся собой.
+ * Turns @username into a link to a profile. It works on the tree rather than on the string:
+ * text inside code blocks lives in code/inlineCode nodes the walk does not enter, so an "@" in
+ * a code example stays what it is.
  */
 function remarkMentions(collected: Set<string>) {
   return () => (tree: MdNode) => {
@@ -84,7 +83,7 @@ function remarkMentions(collected: Set<string>) {
   };
 }
 
-/** Разрешаем только то, что нужно постам, плюс классы подсветки кода. */
+/** Allow only what posts need, plus the code-highlighting classes. */
 const sanitizeSchema: typeof defaultSchema = {
   ...defaultSchema,
   attributes: {
@@ -100,7 +99,7 @@ const sanitizeSchema: typeof defaultSchema = {
 
 export type RenderedMarkdown = {
   html: string;
-  /** Упомянутые имена в нижнем регистре, без «@». */
+  /** The mentioned names in lower case, without the "@". */
   mentions: string[];
 };
 
@@ -121,8 +120,8 @@ export async function renderMarkdown(source: string): Promise<RenderedMarkdown> 
 }
 
 /**
- * Текст без разметки — для превью в списке тем, писем и мета-описаний.
- * Намеренно грубая: точность здесь не нужна, а лишний проход по дереву — нужен.
+ * Text without markup — for previews in a topic list, for letters and for meta descriptions.
+ * Deliberately crude: precision is not needed here, and an extra walk over the tree is.
  */
 export function toPlainText(markdown: string): string {
   return markdown
@@ -140,11 +139,10 @@ export function toPlainText(markdown: string): string {
 }
 
 /**
- * Первая картинка текста — обложка темы в галерейном виде. Ищется по исходному
- * markdown, а не по отрендеренному HTML: у обложки нет разметки, ей нужен адрес.
+ * The first image in the text is a topic's cover in the gallery view. It is looked for in the
+ * source markdown rather than in the rendered HTML: a cover has no markup, it needs an address.
  *
- * Картинки внутри блоков кода не считаются: там `![…](…)` — это пример, а не
- * изображение.
+ * Images inside code blocks do not count: there `![…](…)` is an example, not a picture.
  */
 export function firstImageOf(markdown: string): string | null {
   const withoutCode = markdown.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ");
@@ -153,19 +151,19 @@ export function firstImageOf(markdown: string): string | null {
 
   const url = match[1];
 
-  // Ссылка попадёт в атрибут src, поэтому пропускаем только то, что заведомо
-  // безопасно: свои файлы и обычный http(s).
+  // The link lands in a src attribute, so only what is known to be safe passes: our own files
+  // and plain http(s).
   if (url.startsWith("/") || /^https?:\/\//i.test(url)) return url.slice(0, 500);
 
   return null;
 }
 
-/** Цитата поста для кнопки «ответить»: автор, ссылка и текст под «>». */
+/** A post quote for the reply button: author, link and the text under a ">". */
 export function quoteOf(author: string, body: string, limit = 500): string {
   const trimmed = body.length > limit ? `${body.slice(0, limit).trimEnd()}…` : body;
   const quoted = trimmed
     .split("\n")
     .map((line) => `> ${line}`)
     .join("\n");
-  return `**@${author}** написал:\n${quoted}\n\n`;
+  return `**@${author}** wrote:\n${quoted}\n\n`;
 }

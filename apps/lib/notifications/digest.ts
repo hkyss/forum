@@ -17,10 +17,9 @@ import { visibleCategoriesCondition, type Viewer } from "../permissions";
 import type { CurrentUser } from "../auth/session";
 
 /**
- * Дайджест собирается в воркере, где нет ни куки, ни заголовков запроса, —
- * поэтому «смотрящего» приходится собрать вручную. Без этого письмо считалось бы
- * от лица гостя и молчало бы о закрытых разделах, либо, что хуже, рассказывало
- * бы о них всем подряд.
+ * The digest is assembled in the worker, where there is neither a cookie nor a request
+ * header — so the viewer has to be built by hand. Without that the letter would be composed as
+ * a guest and stay silent about closed sections, or worse, tell everyone about them.
  */
 async function viewerFor(userId: string): Promise<Viewer | null> {
   const [row] = await db.select().from(user).where(eq(user.id, userId)).limit(1);
@@ -64,8 +63,8 @@ export type Digest = {
 };
 
 /**
- * Что человек пропустил с прошлого письма: сколько к нему обращались и какие
- * обсуждения шли живее прочих — но только в разделах, куда ему открыт вход.
+ * What a person missed since the last letter: how often they were addressed and which
+ * discussions ran livelier than the rest — but only in sections they may enter.
  */
 export async function buildDigest(viewer: Viewer, since: Date): Promise<Digest> {
   if (!viewer.user) return { missedNotifications: 0, topics: [] };
@@ -121,7 +120,7 @@ async function unsubscribeTokenFor(userId: string): Promise<string> {
   return token;
 }
 
-/** Кому пора: включён дайджест и с прошлой отправки прошёл его период. */
+/** Who is due: the digest is on and its period has passed since the last send. */
 export async function usersDueForDigest(limit = 500): Promise<string[]> {
   const dailyCutoff = new Date(Date.now() - 20 * 3600_000);
   const weeklyCutoff = new Date(Date.now() - 6.5 * 86_400_000);
@@ -153,8 +152,8 @@ export async function usersDueForDigest(limit = 500): Promise<string[]> {
 }
 
 /**
- * Одно письмо одному участнику. Пустой дайджест не отправляется: письмо «за
- * неделю ничего не произошло» — это спам, а не забота.
+ * One letter to one member. An empty digest is not sent: a letter saying "nothing happened
+ * this week" is spam, not care.
  */
 export async function sendDigestTo(userId: string): Promise<boolean> {
   const viewer = await viewerFor(userId);
@@ -173,8 +172,8 @@ export async function sendDigestTo(userId: string): Promise<boolean> {
 
   const digest = await buildDigest(viewer, since);
 
-  // Отметку времени двигаем в любом случае: иначе пустой дайджест будет
-  // пересчитываться при каждом обходе до скончания века.
+  // The timestamp moves either way: otherwise an empty digest would be recomputed on every
+  // pass until the end of time.
   await db
     .update(digestPreference)
     .set({ lastSentAt: new Date() })
@@ -189,12 +188,12 @@ export async function sendDigestTo(userId: string): Promise<boolean> {
 
   if (digest.missedNotifications > 0) {
     lines.push(
-      `Вас упоминали и вам отвечали: непрочитанных уведомлений — ${digest.missedNotifications}.`
+      `You were mentioned and replied to: ${digest.missedNotifications} unread notifications.`
     );
   }
 
   if (digest.topics.length > 0) {
-    lines.push("Что обсуждали живее всего:");
+    lines.push("What was discussed most:");
     for (const item of digest.topics) {
       lines.push(`• ${item.title} (${item.categoryName}) — ${site}/t/${item.slug}`);
     }
@@ -204,15 +203,15 @@ export async function sendDigestTo(userId: string): Promise<boolean> {
     to: viewer.user.email,
     subject:
       preference.frequency === "daily"
-        ? "Что было на форуме за сутки"
-        : "Что было на форуме за неделю",
+        ? "What happened on the forum today"
+        : "What happened on the forum this week",
     body: lines.join("\n\n"),
-    action: { label: "Открыть форум", url: site },
-    footnote: "Письмо приходит по расписанию, которое можно изменить в настройках.",
+    action: { label: "Open the forum", url: site },
+    footnote: "This letter arrives on a schedule you can change in your settings.",
     unsubscribeToken: token
   });
 
-  // Уведомления, попавшие в письмо, второй раз в дайджест не пойдут.
+  // Notifications that made it into the letter will not go into a digest a second time.
   await db
     .update(notification)
     .set({ emailedAt: new Date() })
@@ -228,11 +227,11 @@ export async function sendDigestTo(userId: string): Promise<boolean> {
 }
 
 /**
- * Отписка по токену из письма — работает без входа на форум.
+ * Unsubscribing by a token from a letter — it works without signing in to the forum.
  *
- * Ссылка стоит в каждом письме, а не только в дайджесте, поэтому выключает она
- * почту целиком: человек, нажавший «отписаться» под уведомлением об ответе, не
- * ждёт, что через неделю ему придёт сводка. Уведомления в интерфейсе остаются.
+ * The link is in every letter, not only in the digest, so it turns mail off entirely: someone
+ * who pressed "unsubscribe" under a reply notification does not expect a summary a week later.
+ * Notifications inside the interface stay.
  */
 export async function unsubscribeByToken(token: string): Promise<{ ok: boolean; email?: string }> {
   const [row] = await db

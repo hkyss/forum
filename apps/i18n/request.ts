@@ -1,7 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { getRequestConfig } from "next-intl/server";
 
-export const LOCALES = ["ru", "en"] as const;
+export const LOCALES = ["en", "ru"] as const;
 export type Locale = (typeof LOCALES)[number];
 export const LOCALE_COOKIE = "forum-locale";
 
@@ -10,9 +10,9 @@ export function isLocale(value: string | undefined): value is Locale {
 }
 
 /**
- * Язык выбирается участником в профиле, а не префиксом в адресе: у темы должен
- * быть один канонический URL для поисковых систем. Порядок источников —
- * профиль (кладётся в куку при входе), кука, заголовок браузера, умолчание.
+ * A member picks their language in their profile, not through a URL prefix: a topic must
+ * have one canonical address for search engines. Sources in order — profile (written to a
+ * cookie at sign-in), cookie, browser header, default.
  */
 export default getRequestConfig(async () => {
   const cookieLocale = (await cookies()).get(LOCALE_COOKIE)?.value;
@@ -22,7 +22,7 @@ export default getRequestConfig(async () => {
 
   const accepted = (await headers()).get("accept-language") ?? "";
   const preferred = accepted.split(",")[0]?.split("-")[0]?.trim();
-  const locale: Locale = isLocale(preferred) ? preferred : "ru";
+  const locale: Locale = isLocale(preferred) ? preferred : "en";
 
   return { locale, messages: await load(locale) };
 });

@@ -12,7 +12,9 @@ import {
   user
 } from "@/lib/db/schema";
 import { LOCALE_COOKIE } from "@/i18n/request";
+import { DEFAULT_CHANNELS } from "@/lib/notifications/dispatch";
 import { getViewer } from "@/lib/permissions";
+import { err, toForumErrorKey, type ForumError } from "@/lib/errors";
 
 const profileSchema = z.object({
   name: z.string().min(1).max(60),
@@ -26,13 +28,13 @@ const profileSchema = z.object({
 
 export async function updateProfileAction(
   input: unknown
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true } | { ok: false; error: ForumError }> {
   const viewer = await getViewer();
-  if (!viewer.user) return { ok: false, error: "Требуется вход" };
+  if (!viewer.user) return { ok: false, error: err("signInRequired") };
 
   const parsed = profileSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Некорректные данные" };
+    return { ok: false, error: err(toForumErrorKey(parsed.error.issues[0]?.message)) };
   }
 
   const data = parsed.data;
@@ -51,7 +53,7 @@ export async function updateProfileAction(
     })
     .where(eq(user.id, viewer.user.id));
 
-  // Язык интерфейса читается из куки: профиль — источник, кука — доставка.
+  // The interface language is read from a cookie: the profile is the source, the cookie is delivery.
   (await cookies()).set(LOCALE_COOKIE, data.locale, {
     path: "/",
     maxAge: 60 * 60 * 24 * 365,
@@ -72,18 +74,18 @@ const mailSchema = z.object({
 });
 
 /**
- * Настройки писем. Переключатель уведомлений один на все типы: разбирать
- * одиннадцать видов по отдельности человек не станет, а вернуть письма после
- * отписки из письма — обязан мочь.
+ * Mail settings. One switch covers every notification type: nobody is going to sort through
+ * eleven kinds one by one, but turning mail back on after unsubscribing from a letter has to be
+ * possible.
  */
 export async function updateMailPreferencesAction(
   input: unknown
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true } | { ok: false; error: ForumError }> {
   const viewer = await getViewer();
-  if (!viewer.user) return { ok: false, error: "Требуется вход" };
+  if (!viewer.user) return { ok: false, error: err("signInRequired") };
 
   const parsed = mailSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const { emailNotifications, digestEnabled, digestFrequency } = parsed.data;
   const userId = viewer.user.id;
@@ -91,7 +93,10 @@ export async function updateMailPreferencesAction(
   for (const type of notificationTypeEnum.enumValues) {
     await db
       .insert(notificationPreference)
-      .values({ userId, type, email: emailNotifications })
+      // The row this creates decides every channel, not just mail. Without the push default
+      // written in, saving mail settings would quietly turn off the push channel for someone
+      // who had never opened it — the column's own default is "off" for every type.
+      .values({ userId, type, email: emailNotifications, push: DEFAULT_CHANNELS[type].push })
       .onConflictDoUpdate({
         target: [notificationPreference.userId, notificationPreference.type],
         set: { email: emailNotifications }

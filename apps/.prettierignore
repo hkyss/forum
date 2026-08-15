@@ -1,4 +1,4 @@
-# Артефакты сборки и сгенерированное — форматировать нечего.
+# Build artefacts and generated files -- nothing here is ours to format.
 .next/
 .next-build/
 node_modules/
@@ -6,5 +6,5 @@ playwright-report/
 test-results/
 package-lock.json
 
-# Миграции пишет drizzle-kit; их формат — его дело.
+# Migrations are written by drizzle-kit; their formatting is its business.
 drizzle/

@@ -19,9 +19,9 @@ export type ConversationSummary = {
 };
 
 /**
- * Диалоги участника. Непрочитанность считается сравнением отметки участника с
- * временем последнего сообщения — отдельного счётчика нет, чтобы он не мог
- * разъехаться с действительностью.
+ * A member's conversations. Unreadness is computed by comparing their marker with the time of
+ * the last message — there is no separate counter, so nothing can drift out of step with
+ * reality.
  */
 export async function listConversations(viewer: Viewer): Promise<ConversationSummary[]> {
   if (!viewer.user) return [];
@@ -102,8 +102,8 @@ export type ConversationThread = {
 };
 
 /**
- * Диалог целиком. Возвращает null для всех, кто в нём не состоит: приватность
- * здесь проверяется один раз и в одном месте.
+ * A whole conversation. It returns null for anyone not in it: privacy is checked here once,
+ * in one place.
  */
 export async function getConversation(
   viewer: Viewer,
@@ -165,7 +165,7 @@ export async function getConversation(
   return {
     id: head.id,
     subject: head.subject,
-    // Вышедший из диалога продолжает видеть переписку, но писать в неё не может.
+    // Someone who left keeps seeing the exchange but cannot write into it.
     canWrite: membership.leftAt === null,
     participants,
     messages: messages.map((row) => ({
@@ -184,7 +184,7 @@ export async function getConversation(
   };
 }
 
-/** Сколько диалогов ждут ответа. Показывается значком в шапке. */
+/** How many conversations are waiting. Shown as a badge in the header. */
 export async function unreadConversations(viewer: Viewer): Promise<number> {
   if (!viewer.user) return 0;
 
@@ -206,7 +206,7 @@ export async function unreadConversations(viewer: Viewer): Promise<number> {
   return row?.count ?? 0;
 }
 
-/** Кого этот участник игнорирует — чтобы не предлагать ему писать. */
+/** Who this member ignores — so writing to them is not offered. */
 export async function ignoredBy(userId: string): Promise<Set<string>> {
   const rows = await db
     .select({ ignoredUserId: ignoredUser.ignoredUserId })

@@ -30,7 +30,7 @@ const buttonVariants = cva(
 
 export type ButtonProps = ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
-    /** Отрисовать как переданный дочерний элемент — обычно ссылку. */
+    /** Render as the child element that was passed — usually a link. */
     asChild?: boolean;
   };
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, LogOut, Monitor, Moon, Settings, Shield, Sun, User } from "lucide-react";
+import { Bookmark, LogOut, Monitor, Moon, Settings, Shield, Sun, Ticket, User } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -18,9 +18,12 @@ import { authClient } from "@/lib/auth/client";
 import type { Role } from "@/lib/db/schema";
 
 export function UserMenu({
-  user
+  user,
+  canInvite
 }: {
   user: { name: string; username: string; image: string | null; role: Role };
+  /** Invites appear only when the member is allowed to invite at all. */
+  canInvite: boolean;
 }) {
   const t = useTranslations("nav");
   const router = useRouter();
@@ -52,9 +55,16 @@ export function UserMenu({
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link href="/bookmarks">
-            <Bookmark /> Закладки
+            <Bookmark /> {t("bookmarks")}
           </Link>
         </DropdownMenuItem>
+        {canInvite ? (
+          <DropdownMenuItem asChild>
+            <Link href="/invites">
+              <Ticket /> {t("invites")}
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem asChild>
           <Link href="/settings">
             <Settings /> {t("settings")}

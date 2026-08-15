@@ -1,12 +1,16 @@
 "use client";
 
 import { Check, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useTransition } from "react";
 import { toast } from "sonner";
 import { approvePostAction, resolveReportAction } from "@/app/actions/moderation";
 import { Button } from "@/components/ui/button";
+import { useServerError } from "@/components/server-error";
 
 export function ApprovePostButton({ postId }: { postId: string }) {
+  const t = useTranslations("moderation");
+  const serverError = useServerError();
   const [pending, startTransition] = useTransition();
 
   return (
@@ -17,24 +21,30 @@ export function ApprovePostButton({ postId }: { postId: string }) {
         startTransition(async () => {
           const result = await approvePostAction(postId);
           toast[result.ok ? "success" : "error"](
-            result.ok ? "Сообщение опубликовано" : result.error
+            result.ok ? t("postApproved") : serverError(result.error)
           );
         })
       }
     >
-      <Check /> Пропустить
+      <Check /> {t("approve")}
     </Button>
   );
 }
 
 export function ResolveReportButtons({ reportId }: { reportId: string }) {
+  const t = useTranslations("moderation");
+  const serverError = useServerError();
   const [pending, startTransition] = useTransition();
 
   function resolve(state: "resolved" | "rejected") {
     startTransition(async () => {
       const result = await resolveReportAction({ reportId, state });
       toast[result.ok ? "success" : "error"](
-        result.ok ? (state === "resolved" ? "Жалоба закрыта" : "Жалоба отклонена") : result.error
+        result.ok
+          ? state === "resolved"
+            ? t("reportClosed")
+            : t("reportRejected")
+          : serverError(result.error)
       );
     });
   }
@@ -42,10 +52,10 @@ export function ResolveReportButtons({ reportId }: { reportId: string }) {
   return (
     <div className="flex gap-1">
       <Button size="sm" disabled={pending} onClick={() => resolve("resolved")}>
-        <Check /> Принять
+        <Check /> {t("accept")}
       </Button>
       <Button size="sm" variant="outline" disabled={pending} onClick={() => resolve("rejected")}>
-        <X /> Отклонить
+        <X /> {t("reject")}
       </Button>
     </div>
   );

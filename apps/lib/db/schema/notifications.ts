@@ -18,31 +18,31 @@ export const notification = pgTable(
   "notifications",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    /** Кому. */
+    /** Who it is for. */
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    /** Кто вызвал событие. Пусто для системных. */
+    /** Who caused the event. Empty for system ones. */
     actorId: text("actor_id").references(() => user.id, { onDelete: "cascade" }),
     type: notificationTypeEnum("type").notNull(),
     topicId: uuid("topic_id").references(() => topic.id, { onDelete: "cascade" }),
     postId: uuid("post_id").references(() => post.id, { onDelete: "cascade" }),
     conversationId: uuid("conversation_id"),
-    /** Всё, что нужно, чтобы отрисовать строку без дополнительных запросов. */
+    /** Everything needed to render the row without further queries. */
     data: jsonb("data").$type<Record<string, unknown>>(),
     readAt: timestamp("read_at", { withTimezone: true }),
-    /** Отмечается, когда событие ушло в письмо — чтобы дайджест его не повторял. */
+    /** Marked once the event went out by mail — so the digest does not repeat it. */
     emailedAt: timestamp("emailed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
   },
   (t) => [
-    // Лента колокольчика и счётчик непрочитанного читают именно этот индекс.
+    // The bell's feed and the unread counter both read this index.
     index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt),
     index("notifications_digest_idx").on(t.userId, t.emailedAt, t.createdAt)
   ]
 );
 
-/** Матрица «тип события × канал». Отсутствие строки означает значения по умолчанию. */
+/** The event-type by channel matrix. A missing row means the defaults. */
 export const notificationPreference = pgTable(
   "notification_preferences",
   {
@@ -57,7 +57,7 @@ export const notificationPreference = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.type] })]
 );
 
-/** Настройки дайджеста. Отдельно от матрицы: это не тип события, а расписание. */
+/** Digest settings. Kept apart from the matrix: this is a schedule, not an event type. */
 export const digestPreference = pgTable("digest_preferences", {
   userId: text("user_id")
     .primaryKey()
@@ -91,8 +91,8 @@ export const pushSubscription = pgTable(
 );
 
 /**
- * Токен отписки от писем. Живёт отдельно от сессии: ссылка в письме обязана
- * работать без входа на форум.
+ * The token for unsubscribing from mail. It lives apart from a session: a link in a letter
+ * has to work without signing in to the forum.
  */
 export const unsubscribeToken = pgTable(
   "unsubscribe_tokens",

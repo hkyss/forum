@@ -10,8 +10,9 @@ import {
   updateCategory
 } from "@/lib/admin/categories";
 import { getViewer } from "@/lib/permissions";
+import { err, toForumErrorKey, type ForumError } from "@/lib/errors";
 
-type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+type Result<T = object> = ({ ok: true } & T) | { ok: false; error: ForumError };
 
 const ROLES = ["guest", "member", "moderator", "admin"] as const;
 
@@ -21,7 +22,7 @@ const categorySchema = z.object({
   description: z.string().max(300).optional(),
   color: z
     .string()
-    .regex(/^#[0-9a-f]{6}$/i, "Цвет задаётся как #rrggbb")
+    .regex(/^#[0-9a-f]{6}$/i, "colourFormat")
     .or(z.literal(""))
     .optional(),
   parentId: z.string().uuid().nullable().optional(),
@@ -36,7 +37,7 @@ const categorySchema = z.object({
 export async function createCategoryAction(input: unknown): Promise<Result<{ id: string }>> {
   const parsed = categorySchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Некорректные данные" };
+    return { ok: false, error: err(toForumErrorKey(parsed.error.issues[0]?.message)) };
   }
 
   const result = await createCategory(await getViewer(), parsed.data);
@@ -53,7 +54,7 @@ export async function updateCategoryAction(
 ): Promise<Result<{ id: string }>> {
   const parsed = categorySchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Некорректные данные" };
+    return { ok: false, error: err(toForumErrorKey(parsed.error.issues[0]?.message)) };
   }
 
   const result = await updateCategory(await getViewer(), id, parsed.data);
@@ -61,7 +62,7 @@ export async function updateCategoryAction(
 
   revalidatePath("/admin/categories");
   revalidatePath(`/admin/categories/${id}`);
-  // Название и права категории видны в списках на каждой странице.
+  // A category's name and rights show up in lists on every page.
   revalidatePath("/", "layout");
   return { ok: true, id: result.value.id };
 }
@@ -93,7 +94,7 @@ export async function setCategoryModeratorsAction(
   input: unknown
 ): Promise<Result<{ assigned: string[] }>> {
   const parsed = moderatorsSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const result = await setCategoryModerators(
     await getViewer(),

@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 
 /**
- * Постраничная навигация ссылками, а не кнопками: страница темы обязана
- * открываться по прямому адресу и индексироваться поисковыми системами.
+ * Paging through links rather than buttons: a page of a topic has to open from its own
+ * address and be indexable by search engines.
  */
 export function Pagination({
   page,
@@ -16,6 +17,8 @@ export function Pagination({
   hrefFor: (page: number) => string;
   className?: string;
 }) {
+  const t = useTranslations("common");
+
   if (pageCount <= 1) return null;
 
   const pages = pageNumbers(page, pageCount);
@@ -23,7 +26,7 @@ export function Pagination({
   return (
     <nav
       className={cn("flex items-center justify-center gap-1 py-4", className)}
-      aria-label="Страницы"
+      aria-label={t("pages")}
     >
       {page > 1 ? (
         <Link href={hrefFor(page - 1)} className={itemClass(false)} rel="prev">
@@ -64,7 +67,7 @@ function itemClass(active: boolean): string {
   );
 }
 
-/** Первая, последняя, текущая и по одной соседней; остальное — многоточие. */
+/** First, last, current and one neighbour either side; everything else is an ellipsis. */
 function pageNumbers(page: number, pageCount: number): (number | null)[] {
   const shown = new Set([1, pageCount, page, page - 1, page + 1]);
   const result: (number | null)[] = [];

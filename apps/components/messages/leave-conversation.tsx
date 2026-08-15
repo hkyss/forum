@@ -2,6 +2,7 @@
 
 import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { leaveConversationAction } from "@/app/actions/messaging";
@@ -15,6 +16,7 @@ import {
   DialogTitle,
   DialogTrigger
 } from "@/components/ui/dialog";
+import { useServerError } from "@/components/server-error";
 
 export function LeaveConversation({
   conversationId,
@@ -23,6 +25,9 @@ export function LeaveConversation({
   conversationId: string;
   disabled?: boolean;
 }) {
+  const t = useTranslations("messages");
+  const serverError = useServerError();
+  const common = useTranslations("common");
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -34,12 +39,12 @@ export function LeaveConversation({
       const result = await leaveConversationAction(conversationId);
 
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(serverError(result.error));
         return;
       }
 
       setOpen(false);
-      toast.success("Вы вышли из диалога");
+      toast.success(t("leftToast"));
       router.push("/messages");
       router.refresh();
     });
@@ -49,25 +54,22 @@ export function LeaveConversation({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm">
-          <LogOut /> Выйти
+          <LogOut /> {t("leave")}
         </Button>
       </DialogTrigger>
 
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Выйти из диалога?</DialogTitle>
-          <DialogDescription>
-            Новые сообщения перестанут приходить. Переписка останется доступной для чтения, но
-            писать в неё будет нельзя.
-          </DialogDescription>
+          <DialogTitle>{t("leaveTitle")}</DialogTitle>
+          <DialogDescription>{t("leaveBody")}</DialogDescription>
         </DialogHeader>
 
         <DialogFooter>
           <Button variant="ghost" onClick={() => setOpen(false)} disabled={pending}>
-            Отмена
+            {common("cancel")}
           </Button>
           <Button variant="destructive" onClick={leave} disabled={pending}>
-            {pending ? "Выходим…" : "Выйти"}
+            {pending ? t("leaving") : t("leave")}
           </Button>
         </DialogFooter>
       </DialogContent>

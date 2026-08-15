@@ -1,5 +1,6 @@
 import { Award, CalendarDays, Globe, MapPin, MessageSquare } from "lucide-react";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TimeAgo } from "@/components/forum/time-ago";
@@ -9,28 +10,31 @@ import { ignoredBy } from "@/lib/messaging/queries";
 import { Alert, Badge, Card, EmptyState } from "@/components/ui/card";
 import { getProfile, recentActivity } from "@/lib/forum/profile";
 import { getViewer } from "@/lib/permissions";
-import { formatCount, truncate } from "@/lib/utils";
+import { truncate } from "@/lib/utils";
 
 type Props = { params: Promise<{ username: string }> };
 
-const ROLE_LABEL: Partial<Record<string, string>> = {
-  admin: "Админ",
-  moderator: "Модератор"
-};
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const t = await getTranslations("profile");
   const { username } = await params;
   const profile = await getProfile(username);
   if (!profile) return {};
 
   return {
     title: profile.name,
-    description: profile.bio ?? `Профиль участника @${profile.username}`,
+    description: profile.bio ?? t("metaDescription", { username: profile.username }),
     alternates: { canonical: `/u/${profile.username}` }
   };
 }
 
 export default async function ProfilePage({ params }: Props) {
+  const [t, nav, forum, members, roles] = await Promise.all([
+    getTranslations("profile"),
+    getTranslations("nav"),
+    getTranslations("forum"),
+    getTranslations("members"),
+    getTranslations("roles")
+  ]);
   const { username } = await params;
   const viewer = await getViewer();
 
@@ -42,7 +46,7 @@ export default async function ProfilePage({ params }: Props) {
   const ignoring = viewer.user ? await ignoredBy(viewer.user.id) : new Set<string>();
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="space-y-4">
       <Card className="p-5">
         <div className="flex flex-wrap items-start gap-4">
           <Avatar name={profile.name} src={profile.image} size="xl" />
@@ -50,10 +54,10 @@ export default async function ProfilePage({ params }: Props) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold">{profile.name}</h1>
-              {ROLE_LABEL[profile.role] ? (
-                <Badge tone="primary">{ROLE_LABEL[profile.role]}</Badge>
+              {profile.role === "admin" || profile.role === "moderator" ? (
+                <Badge tone="outline">{roles(profile.role)}</Badge>
               ) : null}
-              {profile.banned ? <Badge tone="danger">Забанен</Badge> : null}
+              {profile.banned ? <Badge tone="danger">{members("banned")}</Badge> : null}
             </div>
 
             <p className="text-sm text-muted-foreground">@{profile.username}</p>
@@ -62,7 +66,8 @@ export default async function ProfilePage({ params }: Props) {
 
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
-                <CalendarDays className="size-3.5" /> с <TimeAgo date={profile.createdAt} />
+                <CalendarDays className="size-3.5" /> {members("since")}{" "}
+                <TimeAgo date={profile.createdAt} />
               </span>
               {profile.location ? (
                 <span className="flex items-center gap-1">
@@ -76,7 +81,7 @@ export default async function ProfilePage({ params }: Props) {
                   target="_blank"
                   className="flex items-center gap-1 hover:text-foreground"
                 >
-                  <Globe className="size-3.5" /> сайт
+                  <Globe className="size-3.5" /> {t("website")}
                 </a>
               ) : null}
             </div>
@@ -87,7 +92,7 @@ export default async function ProfilePage({ params }: Props) {
               href="/settings"
               className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted"
             >
-              Настройки
+              {nav("settings")}
             </Link>
           ) : viewer.user ? (
             <ProfileActions
@@ -102,10 +107,10 @@ export default async function ProfilePage({ params }: Props) {
         <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-border pt-4 sm:grid-cols-4">
           {(
             [
-              ["Репутация", profile.reputation],
-              ["Темы", profile.topicsCount],
-              ["Сообщения", profile.postsCount],
-              ["Решения", profile.solutionsCount]
+              [t("reputation"), profile.reputation],
+              [forum("topics"), profile.topicsCount],
+              [forum("posts"), profile.postsCount],
+              [t("solutions"), profile.solutionsCount]
             ] as const
           ).map(([label, value]) => (
             <div key={label}>
@@ -117,15 +122,13 @@ export default async function ProfilePage({ params }: Props) {
       </Card>
 
       {profile.mutedUntil && profile.mutedUntil.getTime() > Date.now() ? (
-        <Alert tone="warning">
-          Участник в муте до {profile.mutedUntil.toLocaleString("ru")} — читать может, писать нет.
-        </Alert>
+        <Alert tone="warning">{t("mutedUntil", { date: profile.mutedUntil })}</Alert>
       ) : null}
 
       {profile.badges.length ? (
         <Card className="p-4">
           <h2 className="mb-3 flex items-center gap-2 text-sm font-medium">
-            <Award className="size-4" /> Бейджи
+            <Award className="size-4" /> {nav("badges")}
           </h2>
           <div className="flex flex-wrap gap-2">
             {profile.badges.map((item) => (
@@ -143,12 +146,12 @@ export default async function ProfilePage({ params }: Props) {
 
       <section>
         <h2 className="mb-2 flex items-center gap-2 text-sm font-medium">
-          <MessageSquare className="size-4" /> Последняя активность
+          <MessageSquare className="size-4" /> {t("recentActivity")}
         </h2>
 
         <Card className="divide-y divide-border">
           {activity.length === 0 ? (
-            <EmptyState title="Пока ничего не написано" className="py-10" />
+            <EmptyState title={t("nothingWritten")} className="py-10" />
           ) : (
             activity.map((item) => (
               <div key={item.postId} className="px-4 py-3">
@@ -169,7 +172,10 @@ export default async function ProfilePage({ params }: Props) {
       </section>
 
       <p className="text-center text-xs text-muted-foreground">
-        {formatCount(profile.postsCount, ["сообщение", "сообщения", "сообщений"])} за всё время
+        {t.rich("postsAllTime", {
+          count: profile.postsCount,
+          n: (chunks) => <span className="tnum">{chunks}</span>
+        })}
       </p>
     </div>
   );

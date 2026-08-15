@@ -1,10 +1,12 @@
 "use client";
 
 import { Bell, BellOff } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { toggleSubscriptionAction } from "@/app/actions/interactions";
 import { Button } from "@/components/ui/button";
+import { useServerError } from "@/components/server-error";
 
 export function SubscribeButton({
   topicId,
@@ -15,6 +17,8 @@ export function SubscribeButton({
   topicSlug: string;
   subscribed: boolean;
 }) {
+  const t = useTranslations("forum");
+  const serverError = useServerError();
   const [active, setActive] = useState(subscribed);
   const [pending, startTransition] = useTransition();
 
@@ -30,11 +34,11 @@ export function SubscribeButton({
 
       if (!result.ok) {
         setActive(subscribed);
-        toast.error(result.error);
+        toast.error(serverError(result.error));
         return;
       }
 
-      toast.success(result.subscribed ? "Вы подписаны на тему" : "Подписка снята");
+      toast.success(result.subscribed ? t("subscribeToast") : t("unsubscribeToast"));
     });
   }
 
@@ -46,7 +50,7 @@ export function SubscribeButton({
       disabled={pending}
     >
       {active ? <Bell /> : <BellOff />}
-      {active ? "Слежу" : "Следить"}
+      {active ? t("subscribed") : t("subscribe")}
     </Button>
   );
 }

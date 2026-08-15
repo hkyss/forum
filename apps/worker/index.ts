@@ -1,8 +1,8 @@
 /**
- * Фоновый воркер. Отдельный процесс рядом с приложением: письма, рассылка
- * уведомлений, push и обслуживание не должны выполняться внутри запроса.
+ * The background worker. A separate process beside the application: mail, notification
+ * fan-out, push and maintenance must not run inside a request.
  *
- * Запускается как `npm run worker`; в compose это роль `worker`.
+ * Started with `npm run worker`; in compose it is the `worker` role.
  */
 import { PgBoss } from "pg-boss";
 import { and, isNotNull, lt } from "drizzle-orm";
@@ -11,12 +11,15 @@ import { notification, pushSubscription, actionRate, user } from "../lib/db/sche
 import { env, pushEnabled } from "../lib/env";
 import { deliver } from "../lib/mail";
 import { evaluateBadges, usersDueForBadgeSweep } from "../lib/badges";
+import { semanticEnabled } from "../lib/embeddings";
+import { embedPendingTopics, embedTopic, pendingEmbeddingCount } from "../lib/embeddings/topics";
 import { fanOutPost } from "../lib/notifications/dispatch";
 import { sendDigestTo, usersDueForDigest } from "../lib/notifications/digest";
 import {
   ALL_QUEUES,
   QUEUE,
   type AwardBadgesJob,
+  type EmbedTopicJob,
   type FanOutPostJob,
   type PushNotifyJob,
   type SendEmailJob
@@ -28,7 +31,7 @@ const boss = new PgBoss({
   max: 5
 });
 
-boss.on("error", (error: unknown) => console.error("[worker] ошибка очереди", error));
+boss.on("error", (error: unknown) => console.error("[worker] queue error", error));
 
 async function main() {
   await boss.start();
@@ -79,13 +82,13 @@ async function main() {
             })
           );
         } catch (error) {
-          // 404 и 410 означают, что подписка мертва — её надо убрать, иначе
-          // очередь будет вечно долбиться в несуществующий эндпоинт.
+          // 404 and 410 mean the subscription is dead — it has to go, or the queue will
+          // hammer a non-existent endpoint forever.
           const status = (error as { statusCode?: number }).statusCode;
           if (status === 404 || status === 410) {
             await db.delete(pushSubscription).where(eq(pushSubscription.id, target.id));
           } else {
-            console.error("[worker] push не доставлен", error);
+            console.error("[worker] push not delivered", error);
           }
         }
       }
@@ -96,14 +99,40 @@ async function main() {
     for (const job of jobs) {
       const awarded = await evaluateBadges(job.data.userId);
       if (awarded.length) {
-        console.log(`[worker] бейджи выданы ${job.data.userId}: ${awarded.join(", ")}`);
+        console.log(`[worker] badges awarded to ${job.data.userId}: ${awarded.join(", ")}`);
       }
     }
   });
 
+  /**
+   * Embedding is the most expensive thing this forum does per topic, so it runs one at a time
+   * rather than in a batch: a slow model must not hold a worker slot hostage while mail waits.
+   *
+   * A job with no topic id is the backfill pass — everything with no vector, or with one from a
+   * model that is no longer in use.
+   */
+  await boss.work<EmbedTopicJob>(QUEUE.embedTopic, { batchSize: 1 }, async (jobs) => {
+    if (!semanticEnabled()) return;
+
+    for (const job of jobs) {
+      if (job.data.topicId) {
+        await embedTopic(job.data.topicId);
+        continue;
+      }
+
+      const written = await embedPendingTopics();
+      const left = await pendingEmbeddingCount();
+      if (written) console.log(`[worker] embedded ${written} topics, ${left} left`);
+
+      // Keep going while there is a backlog: a forum that has just switched models has
+      // thousands of these, and one pass a day would take months to catch up.
+      if (left > 0) await boss.send(QUEUE.embedTopic, {});
+    }
+  });
+
   await boss.work(QUEUE.sendDigest, async () => {
-    // Кому именно пора, решает настройка участника, а не расписание задачи:
-    // ежедневные и еженедельные разбираются одним обходом.
+    // Who is actually due is decided by the member's setting, not by the job schedule: daily
+    // and weekly are handled in one pass.
     const due = await usersDueForDigest();
     let sent = 0;
 
@@ -111,15 +140,15 @@ async function main() {
       try {
         if (await sendDigestTo(userId)) sent += 1;
       } catch (error) {
-        console.error(`[worker] дайджест для ${userId} не собрался`, error);
+        console.error(`[worker] digest for ${userId} did not assemble`, error);
       }
     }
 
-    console.log(`[worker] дайджест: разобрано ${due.length}, отправлено ${sent}`);
+    console.log(`[worker] digest: ${due.length} considered, ${sent} sent`);
   });
 
   await boss.work(QUEUE.pruneExpired, async () => {
-    // Прочитанные уведомления старше двух месяцев никому не нужны.
+    // Read notifications older than two months are of no use to anyone.
     await db
       .delete(notification)
       .where(
@@ -129,19 +158,19 @@ async function main() {
         )
       );
 
-    // Окна рейт-лимитов протухают за сутки.
+    // Rate-limit windows go stale within a day.
     await db
       .delete(actionRate)
       .where(lt(actionRate.windowStartedAt, new Date(Date.now() - 24 * 3600_000)));
 
-    // Мут снимается сам, когда срок вышел.
+    // A mute lifts itself once its deadline passes.
     await db
       .update(user)
       .set({ mutedUntil: null })
       .where(and(isNotNull(user.mutedUntil), lt(user.mutedUntil, new Date())));
 
-    // Метрика «дней на форуме» растёт сама, поэтому бейджи нужно пересчитывать
-    // и без событий — раз в сутки, ограниченным списком.
+    // The "days on the forum" metric grows by itself, so badges have to be recomputed even
+    // without events — once a day, over a bounded list.
     for (const userId of await usersDueForBadgeSweep()) {
       await boss.send(QUEUE.awardBadges, { userId });
     }
@@ -149,12 +178,14 @@ async function main() {
 
   await boss.schedule(QUEUE.pruneExpired, "17 4 * * *");
   await boss.schedule(QUEUE.sendDigest, "0 9 * * *");
+  // Catches topics whose embed job was lost, and picks up a model change on its own.
+  await boss.schedule(QUEUE.embedTopic, "23 3 * * *");
 
-  console.log("[worker] очереди слушаются:", ALL_QUEUES.join(", "));
+  console.log("[worker] listening on queues:", ALL_QUEUES.join(", "));
 }
 
 async function shutdown() {
-  console.log("[worker] останавливаюсь");
+  console.log("[worker] shutting down");
   await boss.stop({ graceful: true });
   await rawSql.end();
   process.exit(0);
@@ -164,7 +195,7 @@ process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
 
 main().catch(async (error) => {
-  console.error("[worker] не удалось запуститься", error);
+  console.error("[worker] failed to start", error);
   await rawSql.end();
   process.exit(1);
 });

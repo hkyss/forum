@@ -14,8 +14,9 @@ import { user } from "./auth";
 import { badgeKindEnum } from "./enums";
 
 /**
- * Событие, изменившее репутацию. Репутация участника — сумма этих строк, а поле
- * users.reputation лишь её кэш: так начисление можно отменить вместе с причиной.
+ * An event that changed reputation. A member's reputation is the sum of these rows, and the
+ * users.reputation field is only its cache: that way an award can be undone along with its
+ * cause.
  */
 export const reputationEvent = pgTable(
   "reputation_events",
@@ -24,7 +25,7 @@ export const reputationEvent = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    /** Машинное имя правила: post.reaction, topic.solution, post.deleted. */
+    /** The machine name of the rule: post.reaction, topic.solution, post.deleted. */
     source: text("source").notNull(),
     sourceId: text("source_id"),
     points: integer("points").notNull(),
@@ -32,7 +33,7 @@ export const reputationEvent = pgTable(
   },
   (t) => [
     index("reputation_events_user_idx").on(t.userId, t.createdAt),
-    // Одно и то же событие не должно начислить очки дважды.
+    // The same event must not award points twice.
     uniqueIndex("reputation_events_unique").on(t.userId, t.source, t.sourceId)
   ]
 );
@@ -47,7 +48,7 @@ export const badge = pgTable(
     icon: text("icon"),
     color: text("color"),
     kind: badgeKindEnum("kind").notNull().default("automatic"),
-    /** Условие выдачи для автоматических бейджей: { metric, threshold }. */
+    /** The award condition for automatic badges: { metric, threshold }. */
     rule: jsonb("rule").$type<{ metric: string; threshold: number }>(),
     awardedCount: integer("awarded_count").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()

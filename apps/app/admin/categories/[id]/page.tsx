@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CategoryEdit } from "@/components/admin/category-edit";
@@ -12,16 +13,18 @@ type Props = { params: Promise<{ id: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const item = await getAdminCategory(id);
-  return { title: item ? item.name : "Категория" };
+  const t = await getTranslations("admin");
+  return { title: item ? item.name : t("category"), robots: { index: false } };
 }
 
 export default async function AdminCategoryPage({ params }: Props) {
+  const t = await getTranslations("admin");
   const { id } = await params;
 
   const [item, tree] = await Promise.all([getAdminCategory(id), adminListCategories()]);
   if (!item) notFound();
 
-  // Родителем может быть только категория верхнего уровня, и не сама эта.
+  // Only a top-level category can be a parent, and not this one itself.
   const parents = tree
     .filter((candidate) => candidate.id !== id)
     .map((candidate) => ({ id: candidate.id, name: candidate.name }));
@@ -32,7 +35,7 @@ export default async function AdminCategoryPage({ params }: Props) {
         href="/admin/categories"
         className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeft className="size-3.5" /> Все категории
+        <ArrowLeft className="size-3.5" /> {t("allCategories")}
       </Link>
 
       <div>
@@ -41,7 +44,8 @@ export default async function AdminCategoryPage({ params }: Props) {
           <Link href={`/c/${item.slug}`} className="hover:text-foreground">
             /c/{item.slug}
           </Link>{" "}
-          · {item.topicsCount} тем · {item.postsCount} сообщений
+          · <span className="tnum">{item.topicsCount}</span> {t("topicsWord")} ·{" "}
+          <span className="tnum">{item.postsCount}</span> {t("postsWord")}
         </p>
       </div>
 
@@ -50,11 +54,8 @@ export default async function AdminCategoryPage({ params }: Props) {
       </Card>
 
       <Card className="p-5">
-        <h2 className="text-sm font-medium">Модераторы категории</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Получают права модератора только здесь. Глобальные модераторы и админы имеют их везде и в
-          этот список не входят.
-        </p>
+        <h2 className="text-sm font-medium">{t("categoryModerators")}</h2>
+        <p className="mt-1 text-xs text-muted-foreground">{t("categoryModeratorsHint")}</p>
 
         <CategoryModerators categoryId={item.id} moderators={item.moderators} />
       </Card>

@@ -17,7 +17,8 @@ import { notifyOne } from "../notifications/dispatch";
 import { isModeratorOf, type Viewer } from "../permissions";
 import { audit } from "./audit";
 import { describeTarget } from "./target";
-import type { WriteResult } from "../forum/write";
+import { refreshCategoryCounters, type WriteResult } from "../forum/write";
+import { err } from "../errors";
 
 type SanctionKind = (typeof sanctionEnum.enumValues)[number];
 type ReportTarget = (typeof reportTargetEnum.enumValues)[number];
@@ -42,10 +43,10 @@ export async function setTopicFlags(
   input: { topicId: string; isPinned?: boolean; isLocked?: boolean; reason?: string }
 ): Promise<WriteResult<{ slug: string }>> {
   const actor = viewer.user;
-  if (!actor) return { ok: false, error: "Требуется вход" };
+  if (!actor) return { ok: false, error: err("signInRequired") };
 
   const target = await requireModeratorOfTopic(viewer, input.topicId);
-  if (!target) return { ok: false, error: "Нет прав на модерацию этой темы" };
+  if (!target) return { ok: false, error: err("notModeratorOfTopic") };
 
   await db.transaction(async (tx) => {
     await tx
@@ -75,10 +76,10 @@ export async function moveTopic(
   input: { topicId: string; categorySlug: string; reason?: string }
 ): Promise<WriteResult<{ slug: string }>> {
   const actor = viewer.user;
-  if (!actor) return { ok: false, error: "Требуется вход" };
+  if (!actor) return { ok: false, error: err("signInRequired") };
 
   const target = await requireModeratorOfTopic(viewer, input.topicId);
-  if (!target) return { ok: false, error: "Нет прав на модерацию этой темы" };
+  if (!target) return { ok: false, error: err("notModeratorOfTopic") };
 
   const [destination] = await db
     .select({ id: category.id })
@@ -86,9 +87,9 @@ export async function moveTopic(
     .where(eq(category.slug, input.categorySlug))
     .limit(1);
 
-  if (!destination) return { ok: false, error: "Категория не найдена" };
+  if (!destination) return { ok: false, error: err("categoryNotFound") };
   if (!isModeratorOf(viewer, destination.id)) {
-    return { ok: false, error: "Нет прав на модерацию категории назначения" };
+    return { ok: false, error: err("notModeratorOfDestination") };
   }
 
   await db.transaction(async (tx) => {
@@ -97,16 +98,8 @@ export async function moveTopic(
       .set({ categoryId: destination.id, updatedAt: new Date() })
       .where(eq(topic.id, input.topicId));
 
-    // Счётчики двух категорий разъезжаются при переносе, поэтому правятся сразу.
-    await tx
-      .update(category)
-      .set({ topicsCount: sql`greatest(0, ${category.topicsCount} - 1)` })
-      .where(eq(category.id, target.categoryId));
-
-    await tx
-      .update(category)
-      .set({ topicsCount: sql`${category.topicsCount} + 1` })
-      .where(eq(category.id, destination.id));
+    // Two categories' counters drift apart on a move, so they are corrected immediately.
+    await refreshCategoryCounters(tx, [target.categoryId, destination.id]);
 
     await audit(tx, {
       actorId: actor.id,
@@ -136,7 +129,7 @@ export async function setPostVisibility(
   input: { postId: string; state: "visible" | "hidden"; reason?: string }
 ): Promise<WriteResult<{ topicSlug: string }>> {
   const actor = viewer.user;
-  if (!actor) return { ok: false, error: "Требуется вход" };
+  if (!actor) return { ok: false, error: err("signInRequired") };
 
   const [row] = await db
     .select({ id: post.id, topicId: topic.id, slug: topic.slug, categoryId: topic.categoryId })
@@ -145,9 +138,9 @@ export async function setPostVisibility(
     .where(eq(post.id, input.postId))
     .limit(1);
 
-  if (!row) return { ok: false, error: "Сообщение не найдено" };
+  if (!row) return { ok: false, error: err("postNotFound") };
   if (!isModeratorOf(viewer, row.categoryId)) {
-    return { ok: false, error: "Нет прав на модерацию" };
+    return { ok: false, error: err("notModerator") };
   }
 
   await db.transaction(async (tx) => {
@@ -164,13 +157,13 @@ export async function setPostVisibility(
   return { ok: true, value: { topicSlug: row.slug } };
 }
 
-/** Одобрение поста с премодерации: он становится виден и двигает тему в ленте. */
+/** Approving a post out of review: it becomes visible and moves the topic in the feed. */
 export async function approvePost(
   viewer: Viewer,
   input: { postId: string }
 ): Promise<WriteResult<{ topicSlug: string }>> {
   const actor = viewer.user;
-  if (!actor) return { ok: false, error: "Требуется вход" };
+  if (!actor) return { ok: false, error: err("signInRequired") };
 
   const [row] = await db
     .select({
@@ -186,9 +179,9 @@ export async function approvePost(
     .where(and(eq(post.id, input.postId), eq(post.moderationState, "pending")))
     .limit(1);
 
-  if (!row) return { ok: false, error: "Сообщение не найдено или уже разобрано" };
+  if (!row) return { ok: false, error: err("postNotFoundOrHandled") };
   if (!isModeratorOf(viewer, row.categoryId)) {
-    return { ok: false, error: "Нет прав на модерацию" };
+    return { ok: false, error: err("notModerator") };
   }
 
   const now = new Date();
@@ -220,17 +213,18 @@ export async function approvePost(
 }
 
 /**
- * Санкция участнику. Предупреждение только фиксируется, мут закрывает запись до
- * срока, бан закрывает доступ — последнее ведёт Better Auth через свои колонки.
+ * A sanction on a member. A warning is only recorded, a mute closes writing until its
+ * deadline, a ban closes access — the last of these is run by Better Auth through its own
+ * columns.
  */
 export async function applySanction(
   viewer: Viewer,
   input: { userId: string; kind: SanctionKind; reason: string; expiresAt?: Date | null }
 ): Promise<WriteResult<{ userId: string }>> {
   const actor = viewer.user;
-  if (!actor) return { ok: false, error: "Требуется вход" };
+  if (!actor) return { ok: false, error: err("signInRequired") };
   if (viewer.role !== "moderator" && viewer.role !== "admin") {
-    return { ok: false, error: "Санкции накладывают модераторы" };
+    return { ok: false, error: err("sanctionsAreModeratorOnly") };
   }
 
   const [target] = await db
@@ -239,12 +233,12 @@ export async function applySanction(
     .where(eq(user.id, input.userId))
     .limit(1);
 
-  if (!target) return { ok: false, error: "Участник не найден" };
+  if (!target) return { ok: false, error: err("memberNotFound") };
   if (target.role === "admin") {
-    return { ok: false, error: "На админа санкцию наложить нельзя" };
+    return { ok: false, error: err("noSanctionOnAdmin") };
   }
   if (target.id === actor.id) {
-    return { ok: false, error: "Санкция самому себе не имеет смысла" };
+    return { ok: false, error: err("noSanctionOnSelf") };
   }
 
   await db.transaction(async (tx) => {
@@ -304,19 +298,19 @@ export async function fileReport(
   }
 ): Promise<WriteResult<{ id: string }>> {
   const me = viewer.user;
-  if (!me) return { ok: false, error: "Требуется вход" };
+  if (!me) return { ok: false, error: err("signInRequired") };
 
-  // Жаловаться можно только на то, что видно самому жалобщику: иначе формой
-  // можно проверять, существует ли сообщение в закрытом разделе.
+  // You can only report what the reporter can see: otherwise the form becomes a way to test
+  // whether a post exists in a closed section.
   const target = await describeTarget(viewer, input.targetType, input.targetId);
-  if (!target) return { ok: false, error: "Не удалось найти то, на что вы жалуетесь" };
+  if (!target) return { ok: false, error: err("reportTargetMissing") };
 
   if (input.targetType === "user" && input.targetId === me.id) {
-    return { ok: false, error: "На себя жаловаться незачем" };
+    return { ok: false, error: err("noReportSelf") };
   }
 
-  // Одна открытая жалоба на объект от одного участника: повторные только
-  // раздувают очередь, ничего не добавляя модератору.
+  // One open report per object per member: repeats only inflate the queue without adding
+  // anything for a moderator.
   const [duplicate] = await db
     .select({ id: report.id })
     .from(report)
@@ -331,12 +325,12 @@ export async function fileReport(
     .limit(1);
 
   if (duplicate) {
-    return { ok: false, error: "Вы уже пожаловались на это — модераторы разбираются" };
+    return { ok: false, error: err("alreadyReported") };
   }
 
   const withinRate = await consumeRate(`report:${me.id}`, 10, 3600);
   if (!withinRate) {
-    return { ok: false, error: "Слишком много жалоб за час. Подождите." };
+    return { ok: false, error: err("tooManyReports") };
   }
 
   const [row] = await db
@@ -358,9 +352,9 @@ export async function resolveReport(
   input: { reportId: string; state: "resolved" | "rejected"; note?: string }
 ): Promise<WriteResult<{ id: string }>> {
   const actor = viewer.user;
-  if (!actor) return { ok: false, error: "Требуется вход" };
+  if (!actor) return { ok: false, error: err("signInRequired") };
   if (viewer.role !== "moderator" && viewer.role !== "admin") {
-    return { ok: false, error: "Жалобы разбирают модераторы" };
+    return { ok: false, error: err("reportsAreModeratorOnly") };
   }
 
   const [row] = await db
@@ -374,7 +368,7 @@ export async function resolveReport(
     .where(eq(report.id, input.reportId))
     .returning({ id: report.id, reporterId: report.reporterId });
 
-  if (!row) return { ok: false, error: "Жалоба не найдена" };
+  if (!row) return { ok: false, error: err("reportNotFound") };
 
   await audit(db, {
     actorId: actor.id,
@@ -396,7 +390,7 @@ export async function resolveReport(
   return { ok: true, value: { id: row.id } };
 }
 
-/** Очередь разбора: открытые жалобы и всё, что ждёт премодерации. */
+/** The review queue: open reports and everything waiting for pre-moderation. */
 export async function moderationQueue(viewer: Viewer) {
   if (viewer.role !== "moderator" && viewer.role !== "admin") {
     return { reports: [], pending: [], recent: [] };

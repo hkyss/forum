@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
@@ -34,19 +35,12 @@ export const EMPTY_DRAFT: CategoryDraft = {
   isArchived: false
 };
 
-const ROLE_LABEL: Record<Role, string> = {
-  guest: "Все, включая гостей",
-  member: "Участники",
-  moderator: "Модераторы",
-  admin: "Только админы"
-};
-
 const ROLES: Role[] = ["guest", "member", "moderator", "admin"];
 
 /**
- * Одна форма на создание и на правку. Роли выбираются тремя отдельными полями —
- * читать, заводить темы, отвечать: именно так устроена модель доступа (ADR 0003),
- * и прятать её за одним переключателем «приватная» значило бы врать о ней.
+ * One form for both creating and editing. Roles are picked in three separate fields — read,
+ * start topics, reply: that is exactly how the access model works (ADR 0003), and hiding it
+ * behind a single "private" switch would be lying about it.
  */
 export function CategoryForm({
   draft,
@@ -69,6 +63,9 @@ export function CategoryForm({
   onSubmit: () => void;
   onCancel?: () => void;
 }) {
+  const t = useTranslations("categoryForm");
+  const cat = useTranslations("category");
+  const common = useTranslations("common");
   const [slugTouched, setSlugTouched] = useState(Boolean(draft.slug));
 
   function set<K extends keyof CategoryDraft>(key: K, value: CategoryDraft[K]) {
@@ -79,23 +76,23 @@ export function CategoryForm({
     <div className="space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <Field label="Название" htmlFor="name">
+      <Field label={t("name")} htmlFor="name">
         <Input
           id="name"
           value={draft.name}
           maxLength={80}
           onChange={(event) => {
             const name = event.target.value;
-            // Пока адрес не трогали руками, он следует за названием.
+            // Until the address is touched by hand it follows the name.
             onChange({ ...draft, name, slug: slugTouched ? draft.slug : "" });
           }}
         />
       </Field>
 
       <Field
-        label="Адрес"
+        label={t("slug")}
         htmlFor="slug"
-        hint={slugTouched ? "Латиница, цифры и дефис" : "Оставьте пустым — получится из названия"}
+        hint={slugTouched ? t("slugHint") : t("slugHintEmpty")}
       >
         <Input
           id="slug"
@@ -109,7 +106,7 @@ export function CategoryForm({
         />
       </Field>
 
-      <Field label="Описание" htmlFor="description">
+      <Field label={t("description")} htmlFor="description">
         <Textarea
           id="description"
           rows={2}
@@ -120,13 +117,13 @@ export function CategoryForm({
       </Field>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Родительская категория" htmlFor="parent" hint="Глубже двух уровней нельзя">
+        <Field label={t("parent")} htmlFor="parent" hint={t("parentHint")}>
           <Select
             id="parent"
             value={draft.parentId ?? ""}
             onChange={(event) => set("parentId", event.target.value || null)}
           >
-            <option value="">— верхний уровень —</option>
+            <option value="">{t("topLevel")}</option>
             {parents
               .filter((item) => item.id !== selfId)
               .map((item) => (
@@ -137,7 +134,7 @@ export function CategoryForm({
           </Select>
         </Field>
 
-        <Field label="Цвет" htmlFor="color">
+        <Field label={t("color")} htmlFor="color">
           <div className="flex gap-2">
             <input
               id="color"
@@ -157,51 +154,43 @@ export function CategoryForm({
       </div>
 
       <Field
-        label="Режим"
+        label={t("mode")}
         htmlFor="mode"
-        hint={
-          draft.mode === "qa"
-            ? "У темы появится отмеченное решение, а автор сможет его выбрать"
-            : "Обычное обсуждение без решений"
-        }
+        hint={draft.mode === "qa" ? t("modeQaHint") : t("modeDiscussionHint")}
       >
         <Select
           id="mode"
           value={draft.mode}
           onChange={(event) => set("mode", event.target.value as CategoryDraft["mode"])}
         >
-          <option value="discussion">Обсуждение</option>
-          <option value="qa">Вопрос-ответ</option>
+          <option value="discussion">{cat("modeDiscussion")}</option>
+          <option value="qa">{cat("modeQa")}</option>
         </Select>
       </Field>
 
       <Field
-        label="Вид"
+        label={t("view")}
         htmlFor="view"
-        hint={
-          draft.view === "gallery"
-            ? "Темы показываются плитками с обложкой — первой картинкой первого сообщения"
-            : "Темы показываются списком"
-        }
+        hint={draft.view === "gallery" ? t("viewGalleryHint") : t("viewListHint")}
       >
         <Select
           id="view"
           value={draft.view}
           onChange={(event) => set("view", event.target.value as CategoryDraft["view"])}
         >
-          <option value="list">Список</option>
-          <option value="gallery">Галерея</option>
+          <option value="list">{cat("viewList")}</option>
+          <option value="gallery">{cat("viewGallery")}</option>
         </Select>
       </Field>
 
       <fieldset className="space-y-3 rounded-md border border-border p-3">
-        <legend className="px-1 text-sm font-medium">Кому что можно</legend>
+        <legend className="px-1 text-sm font-medium">{t("whoMayWhat")}</legend>
 
         {(
           [
-            ["minRoleRead", "Читать"],
-            ["minRoleCreateTopic", "Заводить темы"],
-            ["minRoleReply", "Отвечать"]
+            ["minRoleRead", t("mayRead")],
+            ["minRoleCreateTopic", t("mayStartTopics")],
+            ["minRoleReply", t("mayReply")]
           ] as const
         ).map(([key, label]) => (
           <Field key={key} label={label} htmlFor={key}>
@@ -212,24 +201,20 @@ export function CategoryForm({
             >
               {ROLES.map((role) => (
                 <option key={role} value={role}>
-                  {ROLE_LABEL[role]}
+                  {t(`minRoles.${role}`)}
                 </option>
               ))}
             </Select>
           </Field>
         ))}
 
-        <p className="text-xs text-muted-foreground">
-          Тот, кому нельзя читать раздел, не может в нём ни завести тему, ни ответить.
-        </p>
+        <p className="text-xs text-muted-foreground">{t("accessNote")}</p>
       </fieldset>
 
       <label className="flex items-start justify-between gap-4">
         <span>
-          <span className="text-sm font-medium">В архиве</span>
-          <span className="mt-0.5 block text-xs text-muted-foreground">
-            Читать можно, писать нельзя. Так убирают раздел, не теряя обсуждений.
-          </span>
+          <span className="text-sm font-medium">{cat("archived")}</span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">{t("archivedHint")}</span>
         </span>
         <Switch checked={draft.isArchived} onCheckedChange={(value) => set("isArchived", value)} />
       </label>
@@ -237,11 +222,11 @@ export function CategoryForm({
       <div className="flex justify-end gap-2">
         {onCancel ? (
           <Button variant="ghost" onClick={onCancel} disabled={pending}>
-            Отмена
+            {common("cancel")}
           </Button>
         ) : null}
         <Button onClick={onSubmit} disabled={pending || draft.name.trim().length < 2}>
-          {pending ? "Сохраняем…" : submitLabel}
+          {pending ? t("saving") : submitLabel}
         </Button>
       </div>
     </div>

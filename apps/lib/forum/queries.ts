@@ -36,8 +36,8 @@ export type CategorySummary = {
 };
 
 /**
- * Дерево категорий, доступных на чтение. Глубина ровно два уровня, поэтому
- * сборка — один запрос и одна группировка, без рекурсии (см. ADR 0002).
+ * The tree of readable categories. The depth is exactly two levels, so assembling it is one
+ * query and one grouping, with no recursion (see ADR 0002).
  */
 export async function listCategories(viewer: Viewer): Promise<CategorySummary[]> {
   const rows = await db
@@ -137,9 +137,9 @@ export async function getCategoryBySlug(
 }
 
 /**
- * Что участник вправе видеть в лентах: опубликованное, своё собственное на
- * премодерации и — для модератора — скрытое. Условие применяется в том же
- * запросе, что и выборка, иначе пагинация начинает врать.
+ * What a member may see in feeds: what is published, their own posts awaiting review, and —
+ * for a moderator — what is hidden. The condition is applied in the same query as the
+ * selection, or pagination starts lying.
  */
 function visibleContentCondition(viewer: Viewer, table: typeof topic | typeof post): SQL {
   const published = and(eq(table.state, "visible"), eq(table.moderationState, "approved")) as SQL;
@@ -166,19 +166,19 @@ export type TopicListItem = {
   viewsCount: number;
   createdAt: Date;
   lastPostAt: Date;
-  /** Обложка для галерейного вида. */
+  /** The cover for the gallery view. */
   coverUrl: string | null;
   category: { id: string; slug: string; name: string; color: string | null };
   author: { id: string | null; username: string | null; name: string | null; image: string | null };
   lastPoster: { username: string | null; name: string | null; image: string | null };
   tags: { slug: string; name: string; color: string | null }[];
-  /** Сколько сообщений появилось после последнего визита. null — участник не читал. */
+  /** How many posts appeared since the last visit. null means they have not read it. */
   unreadCount: number | null;
 };
 
 export type TopicListOptions = {
   categoryId?: string;
-  /** Включая подкатегории — для страницы родительской категории. */
+  /** Including child categories — for a parent category's page. */
   categoryIds?: string[];
   tagSlug?: string;
   authorId?: string;
@@ -215,7 +215,7 @@ export async function listTopics(
     );
   }
 
-  // Категории, закрытые для этой роли, не должны протекать даже по прямой ссылке.
+  // Categories closed to this role must not leak even through a direct link.
   conditions.push(
     sql`exists (
       select 1 from ${category}
@@ -235,7 +235,7 @@ export async function listTopics(
     options.sort === "new"
       ? [desc(topic.isPinned), desc(topic.createdAt)]
       : options.sort === "top"
-        ? [desc(topic.isPinned), desc(topic.reactionsCount), desc(topic.bumpedAt)]
+        ? [desc(topic.isPinned), desc(topic.postsCount), desc(topic.bumpedAt)]
         : [desc(topic.isPinned), desc(topic.bumpedAt)];
 
   const authorTable = user;
@@ -355,6 +355,8 @@ export type TopicDetail = {
   createdAt: Date;
   category: CategorySummary;
   tags: { slug: string; name: string; color: string | null }[];
+  /** Set when a moderator closed this topic as a repeat of another. */
+  duplicateOf: { slug: string; title: string } | null;
 };
 
 export async function getTopicBySlug(viewer: Viewer, slug: string): Promise<TopicDetail | null> {
@@ -375,6 +377,17 @@ export async function getTopicBySlug(viewer: Viewer, slug: string): Promise<Topi
     .innerJoin(tag, eq(tag.id, topicTag.tagId))
     .where(eq(topicTag.topicId, row.id));
 
+  // Chains are collapsed when the mark is placed, so one lookup always reaches the original.
+  const original = row.duplicateOfId
+    ? ((
+        await db
+          .select({ slug: topic.slug, title: topic.title })
+          .from(topic)
+          .where(eq(topic.id, row.duplicateOfId))
+          .limit(1)
+      )[0] ?? null)
+    : null;
+
   return {
     id: row.id,
     slug: row.slug,
@@ -390,7 +403,8 @@ export async function getTopicBySlug(viewer: Viewer, slug: string): Promise<Topi
     viewsCount: row.viewsCount,
     createdAt: row.createdAt,
     category: categoryRow,
-    tags: tagRows
+    tags: tagRows,
+    duplicateOf: original
   };
 }
 
@@ -525,7 +539,7 @@ export async function listPosts(
   };
 }
 
-/** Тег по слагу: страница тега берёт отсюда написание, которое видит участник. */
+/** A tag by slug: the tag page takes the spelling a member sees from here. */
 export async function getTagBySlug(slug: string) {
   const [row] = await db
     .select({
@@ -542,7 +556,7 @@ export async function getTagBySlug(slug: string) {
   return row ?? null;
 }
 
-/** Все теги с числом тем — для страницы тегов и подсказок в редакторе. */
+/** Every tag with its topic count — for the tags page and editor suggestions. */
 export async function listTags(limit = 200) {
   return db
     .select({

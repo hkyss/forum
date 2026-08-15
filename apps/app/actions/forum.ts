@@ -4,11 +4,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createPost, createTopic, deletePost, editPost } from "@/lib/forum/write";
 import { getViewer } from "@/lib/permissions";
+import { err, type ForumError } from "@/lib/errors";
 
 /**
- * Серверные действия — тонкая оболочка: разобрать вход, взять смотрящего,
- * позвать доменную операцию, сбросить кэш страницы. Ни одной проверки прав
- * здесь нет намеренно, они живут внутри lib/forum/write.
+ * Server actions are a thin shell: parse the input, take the viewer, call the domain
+ * operation, drop the page cache. There is deliberately not one rights check here — they live
+ * inside lib/forum/write.
  */
 
 const replySchema = z.object({
@@ -17,11 +18,11 @@ const replySchema = z.object({
   replyToPostId: z.string().uuid().optional()
 });
 
-export type ActionResult = { ok: true; redirectTo?: string } | { ok: false; error: string };
+export type ActionResult = { ok: true; redirectTo?: string } | { ok: false; error: ForumError };
 
 export async function replyToTopicAction(input: unknown): Promise<ActionResult> {
   const parsed = replySchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const viewer = await getViewer();
   const result = await createPost(viewer, parsed.data);
@@ -52,7 +53,7 @@ const topicSchema = z.object({
 
 export async function createTopicAction(input: unknown): Promise<ActionResult> {
   const parsed = topicSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const viewer = await getViewer();
   const result = await createTopic(viewer, parsed.data);
@@ -71,7 +72,7 @@ const editSchema = z.object({
 
 export async function editPostAction(input: unknown): Promise<ActionResult> {
   const parsed = editSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const viewer = await getViewer();
   const result = await editPost(viewer, parsed.data);
@@ -88,7 +89,7 @@ const deleteSchema = z.object({
 
 export async function deletePostAction(input: unknown): Promise<ActionResult> {
   const parsed = deleteSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const viewer = await getViewer();
   const result = await deletePost(viewer, parsed.data);

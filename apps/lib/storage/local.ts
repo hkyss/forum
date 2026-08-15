@@ -4,20 +4,20 @@ import { env } from "../env";
 import type { StorageDriver } from "./index";
 
 /**
- * Файлы на локальном томе. Умолчание для self-hosted установки: ничего не надо
- * настраивать, бэкап — это архив каталога.
+ * Files on a local volume. The default for a self-hosted installation: nothing to configure,
+ * and a backup is an archive of a directory.
  */
 export function localDriver(): StorageDriver {
   const root = resolve(env().STORAGE_LOCAL_PATH);
 
   /**
-   * Ключ уже проверен вызывающим кодом, но путь всё равно сверяется с корнем:
-   * это последний рубеж между чужим вводом и файловой системой.
+   * The key was already checked by the caller, but the path is still verified against the
+   * root: this is the last line between outside input and the file system.
    */
   function pathFor(key: string): string {
     const full = resolve(join(root, key));
     if (full !== root && !full.startsWith(`${root}/`)) {
-      throw new Error("Ключ ведёт за пределы хранилища");
+      throw new Error("The key leads outside the store");
     }
     return full;
   }
@@ -56,7 +56,7 @@ const TYPES: Record<string, string> = {
   txt: "text/plain; charset=utf-8"
 };
 
-/** Тип берётся из расширения ключа: он наш, а не пользовательский. */
+/** The type comes from the key's extension: the key is ours, not the user's. */
 export function contentTypeOf(key: string): string {
   const extension = key.split(".").pop()?.toLowerCase() ?? "";
   return TYPES[extension] ?? "application/octet-stream";

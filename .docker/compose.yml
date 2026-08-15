@@ -125,10 +125,15 @@ services:
     environment:
       <<: *app-env
       CI: "1"
-      E2E_BASE_URL: ${E2E_BASE_URL:-http://gateway}
+      E2E_BASE_URL: ${E2E_BASE_URL:-http://forum.localhost}
     command: ["sh", "-lc", "npx playwright test"]
     volumes:
       - ../apps:/workspace/apps
+    # The browser shares the gateway's network stack, so the forum answers on the same address
+    # inside these tests as it does in a real browser. A container name would not do: Chromium
+    # sends every *.localhost name to loopback without asking any resolver, and an app that
+    # checks the origin of a request -- auth does -- refuses the forum under a second name.
+    network_mode: "service:gateway"
     depends_on:
       gateway:
         condition: service_started
@@ -145,7 +150,7 @@ services:
 
   postgres:
     profiles: ["postgres"]
-    image: postgres:17-alpine
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
     environment:
       POSTGRES_DB: ${DB_DATABASE:-app}
       POSTGRES_USER: ${DB_USERNAME:-app}

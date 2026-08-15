@@ -1,11 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { updateProfileAction } from "@/app/actions/profile";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { useServerError } from "@/components/server-error";
 
 type Profile = {
   name: string;
@@ -18,13 +20,16 @@ type Profile = {
   timezone: string;
 };
 
-/** Часовые пояса берутся у среды исполнения, а не из зашитого списка. */
+/** Time zones come from the runtime, not from a list baked into the code. */
 function timezones(): string[] {
   const supported = Intl.supportedValuesOf?.("timeZone");
   return supported && supported.length > 0 ? supported : ["UTC", "Europe/Moscow"];
 }
 
 export function ProfileForm({ profile }: { profile: Profile }) {
+  const t = useTranslations("settings");
+  const serverError = useServerError();
+  const common = useTranslations("common");
   const router = useRouter();
   const [draft, setDraft] = useState(profile);
   const [pending, startTransition] = useTransition();
@@ -46,22 +51,22 @@ export function ProfileForm({ profile }: { profile: Profile }) {
       });
 
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(serverError(result.error));
         return;
       }
 
-      toast.success("Сохранено");
+      toast.success(t("saved"));
       router.refresh();
     });
   }
 
   return (
     <div className="space-y-4">
-      <Field label="Имя участника" htmlFor="username" hint="Меняется только администратором">
+      <Field label={t("username")} htmlFor="username" hint={t("usernameHint")}>
         <Input id="username" value={`@${draft.username}`} disabled readOnly />
       </Field>
 
-      <Field label="Отображаемое имя" htmlFor="name">
+      <Field label={t("displayName")} htmlFor="name">
         <Input
           id="name"
           maxLength={60}
@@ -70,7 +75,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         />
       </Field>
 
-      <Field label="О себе" htmlFor="bio" hint="До 500 символов, без разметки">
+      <Field label={t("bio")} htmlFor="bio" hint={t("bioHint")}>
         <Textarea
           id="bio"
           maxLength={500}
@@ -81,7 +86,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
       </Field>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Сайт" htmlFor="website" hint="Полный адрес, вместе с https://">
+        <Field label={t("website")} htmlFor="website" hint={t("websiteHint")}>
           <Input
             id="website"
             type="url"
@@ -91,7 +96,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
           />
         </Field>
 
-        <Field label="Откуда вы" htmlFor="location">
+        <Field label={t("location")} htmlFor="location">
           <Input
             id="location"
             maxLength={80}
@@ -101,7 +106,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         </Field>
       </div>
 
-      <Field label="Подпись" htmlFor="signature" hint="Показывается под каждым вашим сообщением">
+      <Field label={t("signature")} htmlFor="signature" hint={t("signatureHint")}>
         <Input
           id="signature"
           maxLength={200}
@@ -111,7 +116,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
       </Field>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Язык интерфейса" htmlFor="locale">
+        <Field label={t("locale")} htmlFor="locale">
           <Select
             id="locale"
             value={draft.locale}
@@ -122,7 +127,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
           </Select>
         </Field>
 
-        <Field label="Часовой пояс" htmlFor="timezone">
+        <Field label={t("timezone")} htmlFor="timezone">
           <Select
             id="timezone"
             value={draft.timezone}
@@ -139,7 +144,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
 
       <div className="flex justify-end">
         <Button onClick={save} disabled={pending || !draft.name.trim()}>
-          {pending ? "Сохраняем…" : "Сохранить"}
+          {pending ? t("saving") : common("save")}
         </Button>
       </div>
     </div>

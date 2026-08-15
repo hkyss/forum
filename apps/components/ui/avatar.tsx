@@ -13,8 +13,8 @@ const sizes = {
 } as const;
 
 /**
- * Цвет подложки выводится из имени, а не хранится: у любого участника всегда
- * есть узнаваемый аватар, даже если он ничего не загрузил.
+ * The backdrop colour is derived from the name rather than stored: every member always has
+ * a recognisable avatar, even if they never uploaded one.
  */
 function hue(seed: string): number {
   let hash = 0;

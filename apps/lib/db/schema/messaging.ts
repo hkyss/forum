@@ -12,7 +12,7 @@ import {
 import { user } from "./auth";
 import { contentStateEnum } from "./enums";
 
-/** Приватная переписка двух или более участников, живущая вне категорий. */
+/** A private exchange between two or more members, living outside the categories. */
 export const conversation = pgTable(
   "conversations",
   {
@@ -37,7 +37,7 @@ export const conversationParticipant = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     lastReadAt: timestamp("last_read_at", { withTimezone: true }),
     isArchived: boolean("is_archived").notNull().default(false),
-    /** Участник вышел из диалога, но старые сообщения ему остаются видны. */
+    /** The member left the conversation, but the old messages stay visible to them. */
     leftAt: timestamp("left_at", { withTimezone: true }),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow()
   },
@@ -65,8 +65,9 @@ export const privateMessage = pgTable(
 );
 
 /**
- * Игнор: решение самого участника не получать диалоги от другого и не видеть его
- * посты. Не путать с баном — тот накладывает модератор и действует для всех.
+ * An ignore: a member's own decision not to receive conversations from another and not to see
+ * their posts. Not to be confused with a ban — that is placed by a moderator and holds for
+ * everyone.
  */
 export const ignoredUser = pgTable(
   "ignored_users",

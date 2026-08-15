@@ -1,27 +1,27 @@
 import { db } from "../db";
 import { moderationAction } from "../db/schema";
 
-/** Транзакция или сам клиент — аудит одинаково пишется и там, и там. */
+/** A transaction or the client itself — an audit entry is written the same in both. */
 export type Executor = Parameters<Parameters<typeof db.transaction>[0]>[0] | typeof db;
 
 /**
- * Неизменяемый след действия модератора или админа. Живёт отдельным модулем,
- * потому что писать его обязаны все, кто меняет чужое или общее: и модерация
- * сообщений, и правка категорий.
+ * The immutable trace of a moderator or admin action. It lives in its own module because
+ * everyone who changes what is somebody else's or shared has to write one: post moderation and
+ * category edits alike.
  *
- * Вызывается внутри той же транзакции, что и само изменение, — тогда действие
- * без следа невозможно по построению, а не по договорённости.
+ * Called inside the same transaction as the change itself — then an action without a trace is
+ * impossible by construction rather than by agreement.
  */
 export async function audit(
   tx: Executor,
   input: {
     actorId: string;
-    /** Машинное имя: topic.lock, post.hide, category.update. */
+    /** The machine name: topic.lock, post.hide, category.update. */
     action: string;
     targetType: string;
     targetId: string;
     reason?: string | null;
-    /** Снимок того, что изменилось: до и после. */
+    /** A snapshot of what changed: before and after. */
     metadata?: Record<string, unknown>;
   }
 ): Promise<void> {

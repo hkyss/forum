@@ -1,5 +1,5 @@
 #!/bin/sh
-# Точка входа продакшен-образа. Один образ, три роли: web, worker, migrate.
+# The production image's entrypoint. One image, three roles: web, worker, migrate.
 set -eu
 
 wait_for_database() {
@@ -11,31 +11,36 @@ sql\`select 1\`.then(() => sql.end()).then(() => process.exit(0)).catch(() => pr
 " 2>/dev/null; do
     attempt=$((attempt + 1))
     if [ "$attempt" -ge 60 ]; then
-      echo "entrypoint: база данных не отвечает, сдаюсь" >&2
+      echo "entrypoint: the database is not answering, giving up" >&2
       exit 1
     fi
-    echo "entrypoint: жду базу данных ($attempt)…"
+    echo "entrypoint: waiting for the database ($attempt)…"
     sleep 2
   done
 }
 
 run_migrations() {
-  echo "entrypoint: применяю миграции"
+  echo "entrypoint: applying migrations"
   ./node_modules/.bin/drizzle-kit migrate
+  # The search columns are GENERATED ALWAYS, so the dictionary is bound to one database
+  # object rather than to a setting. This points that object at FORUM_SEARCH_LANGUAGE and
+  # does nothing when it already matches (ADR 0007).
+  echo "entrypoint: pointing text search at ${FORUM_SEARCH_LANGUAGE:-english}"
+  ./node_modules/.bin/tsx scripts/set-search-language.ts
 }
 
 case "${1:-web}" in
   web)
     wait_for_database
-    # Миграции накатывает web-роль: она стартует первой и всегда одна.
+    # The web role applies the migrations: it starts first and there is only ever one.
     run_migrations
-    echo "entrypoint: запускаю приложение"
+    echo "entrypoint: starting the application"
     exec node server.js
     ;;
 
   worker)
     wait_for_database
-    echo "entrypoint: запускаю фоновый воркер"
+    echo "entrypoint: starting the background worker"
     exec ./node_modules/.bin/tsx worker/index.ts
     ;;
 

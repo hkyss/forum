@@ -1,9 +1,9 @@
 /**
- * Наполняет пустой форум тем, без чего его нельзя посмотреть: админом,
- * несколькими участниками, деревом категорий, тегами и живыми обсуждениями.
+ * Fills an empty forum with what it cannot be looked at without: an admin, a few members, a
+ * tree of categories, tags and live discussions.
  *
- * Скрипт идемпотентен — повторный запуск ничего не дублирует, поэтому его
- * безопасно звать при каждом подъёме окружения.
+ * The script is idempotent — running it again duplicates nothing, so it is safe to call every
+ * time the environment comes up.
  */
 import { eq, sql } from "drizzle-orm";
 import { auth } from "../lib/auth";
@@ -28,30 +28,30 @@ const PEOPLE: SeedUser[] = [
     email: env().FORUM_ADMIN_EMAIL ?? "admin@example.com",
     password: env().FORUM_ADMIN_PASSWORD ?? "changeme123",
     username: "admin",
-    name: "Администратор",
+    name: "Administrator",
     role: "admin",
-    bio: "Держит форум на плаву."
+    bio: "Keeps the forum afloat."
   },
   {
     email: "moderator@example.com",
     password: "moderator123",
     username: "mod",
-    name: "Марина Ветрова",
+    name: "Marina Vetrova",
     role: "moderator",
-    bio: "Слежу за порядком в разделах."
+    bio: "Keeps order in the sections."
   },
   {
     email: "ivan@example.com",
     password: "member12345",
     username: "ivan",
-    name: "Иван Петров",
+    name: "Ivan Petrov",
     role: "member"
   },
   {
     email: "olga@example.com",
     password: "member12345",
     username: "olga",
-    name: "Ольга Крылова",
+    name: "Olga Krylova",
     role: "member"
   }
 ];
@@ -80,9 +80,9 @@ async function ensureUser(person: SeedUser): Promise<string> {
     .where(eq(user.email, person.email))
     .limit(1);
 
-  if (!created) throw new Error(`не удалось создать участника ${person.email}`);
+  if (!created) throw new Error(`could not create the member ${person.email}`);
 
-  // Сид не гоняет письма: участники сразу подтверждены и снабжены ролью.
+  // The seed sends no mail: members arrive confirmed and with a role already.
   await db
     .update(user)
     .set({
@@ -97,9 +97,9 @@ async function ensureUser(person: SeedUser): Promise<string> {
 }
 
 /**
- * Обложки для галерейного раздела. Генерируются, а не скачиваются: сид обязан
- * работать без сети, а слой хранилища заодно проверяется на настоящем файле.
- * Ключ детерминированный, поэтому повторный запуск перезаписывает то же место.
+ * Covers for the gallery section. Generated rather than downloaded: the seed has to work
+ * without a network, and the storage layer gets exercised on a real file into the bargain. The
+ * key is deterministic, so a repeat run overwrites the same place.
  */
 async function ensureCoverImage(name: string, rgb: [number, number, number]): Promise<string> {
   const sharp = (await import("sharp")).default;
@@ -135,50 +135,51 @@ type SeedCategory = {
 const CATEGORIES: SeedCategory[] = [
   {
     slug: "announcements",
-    name: "Объявления",
-    description: "Новости форума и важные изменения. Темы заводит администрация.",
+    name: "Announcements",
+    description: "Forum news and important changes. Topics are started by the staff.",
     color: "#f59e0b",
     minRoleCreateTopic: "moderator"
   },
   {
     slug: "general",
-    name: "Общий раздел",
-    description: "Всё, что не подходит другим разделам.",
+    name: "General",
+    description: "Everything that does not fit the other sections.",
     color: "#2563eb",
     children: [
       {
         slug: "introductions",
-        name: "Знакомство",
-        description: "Расскажите о себе новым соседям по форуму.",
+        name: "Introductions",
+        description: "Tell your new neighbours here about yourself.",
         color: "#22c55e"
       },
       {
         slug: "offtopic",
-        name: "Флудилка",
-        description: "Разговоры обо всём подряд.",
+        name: "Off-topic",
+        description: "Conversations about anything at all.",
         color: "#a855f7"
       }
     ]
   },
   {
     slug: "help",
-    name: "Помощь",
-    description: "Вопросы и ответы. У темы может появиться отмеченное решение.",
+    name: "Help",
+    description: "Questions and answers. A topic may gain a marked solution.",
     color: "#06b6d4",
     mode: "qa"
   },
   {
     slug: "identify",
-    name: "Определите по фото",
-    description: "Показываете снимок — сообщество отвечает. Галерея и вопрос-ответ сразу.",
+    name: "Identify from a photo",
+    description:
+      "You show a picture, the community answers. A gallery and question-and-answer at once.",
     color: "#a855f7",
     mode: "qa",
     view: "gallery"
   },
   {
     slug: "staff",
-    name: "Модераторская",
-    description: "Закрытый раздел для команды форума.",
+    name: "Staff room",
+    description: "A closed section for the forum team.",
     color: "#ef4444",
     minRoleRead: "moderator",
     minRoleCreateTopic: "moderator"
@@ -234,48 +235,48 @@ type SeedTopic = {
 const TOPICS: SeedTopic[] = [
   {
     categorySlug: "announcements",
-    title: "Форум открыт — читайте правила",
+    title: "The forum is open — please read the rules",
     authorIndex: 0,
-    tags: ["правила"],
-    body: `Добро пожаловать. Несколько договорённостей, чтобы всем было хорошо:
+    tags: ["rules"],
+    body: `Welcome. A few agreements so that everyone has a good time here:
 
-1. Уважайте собеседника — спорить можно, переходить на личности нельзя.
-2. Ищите перед тем, как спрашивать: возможно, ответ уже есть.
-3. Оформляйте код блоками — так его можно прочитать.
+1. Respect the person you are talking to — argue all you like, but not with them personally.
+2. Search before you ask: the answer may already be here.
+3. Put code in blocks — that way it can be read.
 
 \`\`\`ts
-const forum = "работает";
+const forum = "works";
 console.log(forum);
 \`\`\`
 
-Хорошего общения.`,
+Enjoy the conversation.`,
     replies: [
-      { authorIndex: 2, body: "Спасибо, правила понятные. Начинаю читать разделы." },
+      { authorIndex: 2, body: "Thanks, the rules are clear. Off to read the sections." },
       {
         authorIndex: 3,
-        body: "А **флудилка** правда без модерации? Или там те же правила?"
+        body: "Is **off-topic** really unmoderated? Or do the same rules apply?"
       }
     ]
   },
   {
     categorySlug: "introductions",
-    title: "Всем привет, я Ольга",
+    title: "Hello everyone, I am Olga",
     authorIndex: 3,
-    tags: ["знакомство"],
-    body: `Пишу бэкенды седьмой год, последние два — на TypeScript.
+    tags: ["intro"],
+    body: `Seventh year writing backends, the last two in TypeScript.
 
-Пришла сюда за нормальными обсуждениями без бесконечной ленты. Если кому-то нужен совет по Postgres — обращайтесь, люблю этот вопрос.`,
+I came here for proper discussions without an endless feed. If anyone needs advice on Postgres, do ask — I love that subject.`,
     replies: [
-      { authorIndex: 2, body: "Привет! Как раз собирался спросить про индексы 🙂" },
-      { authorIndex: 1, body: "Добро пожаловать, @olga. Заглядывайте в раздел помощи." }
+      { authorIndex: 2, body: "Hello! I was about to ask about indexes 🙂" },
+      { authorIndex: 1, body: "Welcome, @olga. Do look into the help section." }
     ]
   },
   {
     categorySlug: "help",
-    title: "Как ускорить запрос со списком тем?",
+    title: "How do I speed up the topic list query?",
     authorIndex: 2,
-    tags: ["postgres", "производительность"],
-    body: `Есть таблица тем на два миллиона строк. Запрос списка с сортировкой по последней активности стал медленным:
+    tags: ["postgres", "performance"],
+    body: `There is a topics table with two million rows. Listing them sorted by last activity has become slow:
 
 \`\`\`sql
 select * from topics
@@ -284,27 +285,27 @@ order by is_pinned desc, bumped_at desc
 limit 25;
 \`\`\`
 
-\`EXPLAIN\` показывает последовательное чтение. Что смотреть в первую очередь?`,
+\`EXPLAIN\` shows a sequential scan. What should I look at first?`,
     replies: [
       {
         authorIndex: 3,
-        body: `Составной индекс ровно под этот порядок:
+        body: `A composite index shaped for exactly this order:
 
 \`\`\`sql
 create index on topics (category_id, state, is_pinned desc, bumped_at desc);
 \`\`\`
 
-Порядок колонок в индексе должен совпадать с порядком в \`ORDER BY\`, иначе Postgres всё равно пойдёт сортировать.`
+The column order in the index has to match the order in \`ORDER BY\`, or Postgres will go and sort anyway.`
       },
-      { authorIndex: 2, body: "Помогло, спасибо! Стало 4 мс вместо 900." }
+      { authorIndex: 2, body: "That did it, thank you! 4 ms instead of 900." }
     ]
   },
   {
     categorySlug: "offtopic",
-    title: "Какими форумами вы пользовались раньше?",
+    title: "Which forums did you use before?",
     authorIndex: 3,
-    body: "Интересно, кто откуда пришёл. Я много лет сидела на phpBB, потом на Discourse.",
-    replies: [{ authorIndex: 2, body: "vBulletin в нулевых, до сих пор скучаю по подписям." }]
+    body: "Curious where everyone came from. I spent years on phpBB, then on Discourse.",
+    replies: [{ authorIndex: 2, body: "vBulletin in the noughties — I still miss the signatures." }]
   }
 ];
 
@@ -315,7 +316,7 @@ async function ensureTopic(seed: SeedTopic, userIds: string[]) {
     .where(eq(category.slug, seed.categorySlug))
     .limit(1);
 
-  if (!categoryRow) throw new Error(`нет категории ${seed.categorySlug}`);
+  if (!categoryRow) throw new Error(`no category ${seed.categorySlug}`);
 
   const [existing] = await db
     .select({ id: topic.id })
@@ -338,8 +339,8 @@ async function ensureTopic(seed: SeedTopic, userIds: string[]) {
       title: seed.title,
       slug,
       postsCount,
-      // Сид пишет темы напрямую, минуя createTopic, поэтому обложку
-      // приходится вычислять здесь тем же способом.
+      // The seed writes topics directly, bypassing createTopic, so the cover has to be worked
+      // out here the same way.
       coverUrl: firstImageOf(seed.body),
       lastPosterId: userIds[seed.replies.at(-1)?.authorIndex ?? seed.authorIndex]
     })
@@ -400,55 +401,55 @@ async function ensureTopic(seed: SeedTopic, userIds: string[]) {
 const BADGES = [
   {
     slug: "first-post",
-    name: "Первое слово",
-    description: "Опубликовал первое сообщение на форуме.",
+    name: "First word",
+    description: "Published their first post on the forum.",
     rule: { metric: "posts", threshold: 1 }
   },
   {
     slug: "conversationalist",
-    name: "Собеседник",
-    description: "Сто сообщений в обсуждениях.",
+    name: "Conversationalist",
+    description: "A hundred posts in discussions.",
     rule: { metric: "posts", threshold: 100 }
   },
   {
     slug: "problem-solver",
-    name: "Решала",
-    description: "Ответ отмечен решением.",
+    name: "Problem solver",
+    description: "Had a reply marked as the solution.",
     rule: { metric: "solutions", threshold: 1 }
   },
   {
     slug: "trusted",
-    name: "Проверенный",
-    description: "Репутация выше пятидесяти.",
+    name: "Trusted",
+    description: "Reputation above fifty.",
     rule: { metric: "reputation", threshold: 50 }
   }
 ];
 
 async function main() {
-  console.log("Сид: участники…");
+  console.log("Seed: members…");
   const userIds: string[] = [];
   for (const person of PEOPLE) {
     userIds.push(await ensureUser(person));
   }
 
-  console.log("Сид: категории…");
+  console.log("Seed: categories…");
   let position = 0;
   for (const node of CATEGORIES) {
     await ensureCategory(node, null, position);
     position += 1;
   }
 
-  console.log("Сид: бейджи…");
+  console.log("Seed: badges…");
   for (const item of BADGES) {
     await db.insert(badge).values(item).onConflictDoNothing({ target: badge.slug });
   }
 
-  console.log("Сид: обсуждения…");
+  console.log("Seed: discussions…");
   for (const seed of TOPICS) {
     await ensureTopic(seed, userIds);
   }
 
-  console.log("Сид: галерейный раздел…");
+  console.log("Seed: gallery section…");
   const covers = await Promise.all([
     ensureCoverImage("identify-1", [124, 152, 196]),
     ensureCoverImage("identify-2", [176, 141, 108]),
@@ -458,24 +459,24 @@ async function main() {
   const galleryTopics: SeedTopic[] = [
     {
       categorySlug: "identify",
-      title: "Что за деталь от старого станка?",
+      title: "What is this part from an old lathe?",
       authorIndex: 2,
-      tags: ["железо"],
-      body: `Нашёл в гараже, никто не опознал.\n\n![Деталь](${covers[0]})\n\nЛатунь, резьба дюймовая.`,
-      replies: [{ authorIndex: 3, body: "Похоже на масляную маслёнку от токарного." }]
+      tags: ["hardware"],
+      body: `Found it in the garage, nobody could identify it.\n\n![Part](${covers[0]})\n\nBrass, imperial thread.`,
+      replies: [{ authorIndex: 3, body: "Looks like an oiler off a lathe." }]
     },
     {
       categorySlug: "identify",
-      title: "Опознайте растение с балкона",
+      title: "Identify this plant from my balcony",
       authorIndex: 3,
-      body: `Досталось с квартирой, поливаю наугад.\n\n![Растение](${covers[2]})`,
-      replies: [{ authorIndex: 2, body: "Замиокулькас. Поливать реже, чем кажется." }]
+      body: `Came with the flat, I water it at random.\n\n![Plant](${covers[2]})`,
+      replies: [{ authorIndex: 2, body: "A ZZ plant. Water it less often than you think." }]
     },
     {
       categorySlug: "identify",
-      title: "Чей это шрифт на вывеске?",
+      title: "Whose typeface is on this sign?",
       authorIndex: 0,
-      body: `Вывеска семидесятых, хочу повторить.\n\n![Вывеска](${covers[1]})`,
+      body: `A sign from the seventies — I want to redraw it.\n\n![Sign](${covers[1]})`,
       replies: []
     }
   ];
@@ -484,15 +485,15 @@ async function main() {
     await ensureTopic(seed, userIds);
   }
 
-  console.log("Сид: пересчёт счётчиков…");
+  console.log("Seed: recomputing counters…");
   await recountCategories();
 
-  console.log("Готово.");
+  console.log("Done.");
   await rawSql.end();
   process.exit(0);
 }
 
-/** Счётчики категорий проще пересчитать целиком, чем вести по ходу сида. */
+/** Category counters are simpler to recompute wholesale than to maintain as the seed runs. */
 async function recountCategories() {
   await db.execute(sql`
     update categories c set

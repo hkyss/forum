@@ -3,18 +3,18 @@ import { renderMarkdown } from "@/lib/markdown";
 import { getViewer } from "@/lib/permissions";
 
 /**
- * Предпросмотр рендерится тем же конвейером, что и опубликованный пост, поэтому
- * увиденное перед публикацией совпадает с тем, что появится в теме.
+ * The preview is rendered by the same pipeline as a published post, so what you see before
+ * publishing matches what lands in the topic.
  */
 export async function POST(request: Request) {
   const viewer = await getViewer();
   if (!viewer.user) {
-    return NextResponse.json({ error: "Требуется вход" }, { status: 401 });
+    return NextResponse.json({ error: "Sign-in required" }, { status: 401 });
   }
 
   const body = (await request.json().catch(() => null)) as { body?: unknown } | null;
   if (typeof body?.body !== "string") {
-    return NextResponse.json({ error: "Ожидается поле body" }, { status: 400 });
+    return NextResponse.json({ error: "A body field is expected" }, { status: 400 });
   }
 
   const source = body.body.slice(0, 64_000);

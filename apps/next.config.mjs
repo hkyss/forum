@@ -5,7 +5,7 @@ const withNextIntl = createNextIntlPlugin("./i18n/request.ts");
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  // Продакшен-образ собирается в standalone-выход, без node_modules в рантайме.
+  // The production image is built as a standalone output, with no node_modules at runtime.
   output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   serverExternalPackages: ["pg-boss", "postgres", "nodemailer", "web-push"],
   images: {

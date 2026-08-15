@@ -17,20 +17,21 @@ import { enqueue, QUEUE } from "../queue";
 import { canMarkSolution, canWriteAtAll, type Viewer } from "../permissions";
 import { getSettings } from "../settings";
 import type { WriteResult } from "./write";
+import { err } from "../errors";
 
 type ReactionKind = (typeof reactionEnum.enumValues)[number];
 type SubscriptionTarget = (typeof subscriptionTargetEnum.enumValues)[number];
 
 /**
- * Реакция переключается: повторное нажатие снимает её. Счётчик на посте — кэш,
- * поэтому он двигается в той же транзакции, что и сама строка реакции.
+ * A reaction toggles: pressing again removes it. The counter on the post is a cache, so it
+ * moves in the same transaction as the reaction row itself.
  */
 export async function toggleReaction(
   viewer: Viewer,
   input: { postId: string; kind: ReactionKind }
 ): Promise<WriteResult<{ active: boolean; count: number }>> {
   if (!canWriteAtAll(viewer) || !viewer.user) {
-    return { ok: false, error: "Реакции доступны участникам с подтверждённой почтой" };
+    return { ok: false, error: err("reactionsNeedVerifiedEmail") };
   }
 
   const me = viewer.user;
@@ -41,7 +42,7 @@ export async function toggleReaction(
     .where(and(eq(post.id, input.postId), eq(post.state, "visible")))
     .limit(1);
 
-  if (!target) return { ok: false, error: "Сообщение не найдено" };
+  if (!target) return { ok: false, error: err("postNotFound") };
 
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx
@@ -99,7 +100,7 @@ export async function toggleReaction(
   return { ok: true, value: { active: result.active, count: counts?.count ?? 0 } };
 }
 
-/** Какие реакции на этих постах уже поставил смотрящий. */
+/** Which reactions on these posts the viewer has already placed. */
 export async function myReactions(
   viewer: Viewer,
   postIds: string[]
@@ -121,7 +122,7 @@ export async function myReactions(
   return map;
 }
 
-/** Сводка реакций по каждому посту: сколько каких. */
+/** A summary of reactions per post: how many of each. */
 export async function reactionSummary(postIds: string[]) {
   if (postIds.length === 0) return new Map<string, { kind: ReactionKind; count: number }[]>();
 
@@ -144,7 +145,7 @@ export async function reactionSummary(postIds: string[]) {
   return map;
 }
 
-/** Какие из этих сообщений смотрящий положил в закладки. */
+/** Which of these posts the viewer has bookmarked. */
 export async function myBookmarks(viewer: Viewer, postIds: string[]): Promise<Set<string>> {
   if (!viewer.user || postIds.length === 0) return new Set();
 
@@ -156,7 +157,7 @@ export async function myBookmarks(viewer: Viewer, postIds: string[]): Promise<Se
   return new Set(rows.map((row) => row.postId));
 }
 
-/** Подписан ли смотрящий на эту тему. */
+/** Whether the viewer is subscribed to this topic. */
 export async function isSubscribed(viewer: Viewer, topicId: string): Promise<boolean> {
   if (!viewer.user) return false;
 
@@ -179,7 +180,7 @@ export async function toggleSubscription(
   viewer: Viewer,
   input: { targetType: SubscriptionTarget; targetId: string }
 ): Promise<WriteResult<{ subscribed: boolean }>> {
-  if (!viewer.user) return { ok: false, error: "Требуется вход" };
+  if (!viewer.user) return { ok: false, error: err("signInRequired") };
   const me = viewer.user;
 
   const [existing] = await db
@@ -219,7 +220,7 @@ export async function toggleBookmark(
   viewer: Viewer,
   input: { postId: string }
 ): Promise<WriteResult<{ bookmarked: boolean }>> {
-  if (!viewer.user) return { ok: false, error: "Требуется вход" };
+  if (!viewer.user) return { ok: false, error: err("signInRequired") };
   const me = viewer.user;
 
   const [existing] = await db
@@ -238,14 +239,14 @@ export async function toggleBookmark(
 }
 
 /**
- * Отметка решения. Решение одно на тему: назначение нового снимает предыдущее,
- * вместе с начисленной за него репутацией.
+ * Marking a solution. There is one solution per topic: naming a new one clears the previous
+ * mark along with the reputation awarded for it.
  */
 export async function markSolution(
   viewer: Viewer,
   input: { postId: string }
 ): Promise<WriteResult<{ solved: boolean }>> {
-  if (!viewer.user) return { ok: false, error: "Требуется вход" };
+  if (!viewer.user) return { ok: false, error: err("signInRequired") };
   const me = viewer.user;
 
   const [row] = await db
@@ -264,12 +265,12 @@ export async function markSolution(
     .where(eq(post.id, input.postId))
     .limit(1);
 
-  if (!row) return { ok: false, error: "Сообщение не найдено" };
+  if (!row) return { ok: false, error: err("postNotFound") };
 
   if (
     !canMarkSolution(viewer, { authorId: row.topicAuthorId, categoryId: row.categoryId }, row.mode)
   ) {
-    return { ok: false, error: "Отметить решение может автор темы или модератор" };
+    return { ok: false, error: err("solutionByAuthorOrModerator") };
   }
 
   const unsetting = row.currentSolution === input.postId;
@@ -311,8 +312,8 @@ export async function markSolution(
 }
 
 /**
- * Начисление репутации. Уникальный индекс по (участник, источник, объект) не даёт
- * начислить дважды за одно и то же — поэтому повторная реакция ничего не добавит.
+ * Awarding reputation. A unique index on (member, source, object) prevents awarding twice for
+ * the same thing — so a repeated reaction adds nothing.
  */
 export async function grantReputation(
   userId: string,
@@ -334,7 +335,7 @@ export async function grantReputation(
       .set({ reputation: sql`${user.reputation} + ${points}` })
       .where(eq(user.id, userId));
 
-    // Репутация — тоже метрика бейджей.
+    // Reputation is a badge metric too.
     await enqueue(QUEUE.awardBadges, { userId });
   }
 }

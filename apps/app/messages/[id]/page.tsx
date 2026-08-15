@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { TimeAgo } from "@/components/forum/time-ago";
@@ -18,11 +19,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const viewer = await getViewer();
   const thread = await getConversation(viewer, id);
 
-  // Тема переписки не должна утекать в заголовок вкладки посторонним.
-  return { title: thread ? thread.subject : "Сообщения", robots: { index: false } };
+  // The subject of a conversation must not leak into a tab title for outsiders.
+  const t = await getTranslations("nav");
+  return { title: thread ? thread.subject : t("messages"), robots: { index: false } };
 }
 
 export default async function ConversationPage({ params }: Props) {
+  const [t, common] = await Promise.all([getTranslations("messages"), getTranslations("common")]);
   const { id } = await params;
   const viewer = await getViewer();
   if (!viewer.user) redirect(`/sign-in?next=/messages/${id}`);
@@ -30,17 +33,17 @@ export default async function ConversationPage({ params }: Props) {
   const thread = await getConversation(viewer, id);
   if (!thread) notFound();
 
-  // Открыли — значит прочитали.
+  // Opening it counts as reading it.
   await markConversationRead(viewer, id);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="space-y-4">
       <header className="space-y-2">
         <Link
           href="/messages"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeft className="size-3.5" /> Все сообщения
+          <ArrowLeft className="size-3.5" /> {t("allConversations")}
         </Link>
 
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -87,7 +90,9 @@ export default async function ConversationPage({ params }: Props) {
                         {message.author.name}
                       </Link>
                     ) : (
-                      <span className="font-medium text-muted-foreground">удалённый участник</span>
+                      <span className="font-medium text-muted-foreground">
+                        {common("deletedMember")}
+                      </span>
                     )}
                     <span className="ml-auto text-xs text-muted-foreground">
                       <TimeAgo date={message.createdAt} />
@@ -95,11 +100,11 @@ export default async function ConversationPage({ params }: Props) {
                   </p>
 
                   {message.state === "deleted" ? (
-                    <p className="mt-2 text-sm text-muted-foreground">Сообщение удалено</p>
+                    <p className="mt-2 text-sm text-muted-foreground">{t("messageDeleted")}</p>
                   ) : (
                     <div
                       className="prose-post mt-2 text-[15px]"
-                      // HTML просанитизирован тем же конвейером, что и посты.
+                      // The HTML was sanitised by the same pipeline as posts.
                       dangerouslySetInnerHTML={{ __html: message.bodyHtml }}
                     />
                   )}
@@ -113,9 +118,7 @@ export default async function ConversationPage({ params }: Props) {
       {thread.canWrite ? (
         <MessageComposer conversationId={thread.id} />
       ) : (
-        <Alert tone="neutral">
-          Вы вышли из этого диалога. Переписка осталась доступной для чтения.
-        </Alert>
+        <Alert tone="neutral">{t("youLeft")}</Alert>
       )}
     </div>
   );

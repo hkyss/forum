@@ -1,16 +1,19 @@
 import { Mail } from "lucide-react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 
 /**
- * Ссылка на переписку со счётчиком непрочитанных диалогов. Счётчик приходит с
- * сервера при каждом рендере страницы: живой поток здесь не нужен, а лишнее
- * соединение на каждую вкладку — нужно ещё меньше.
+ * A link to the conversations with a count of unread ones. The count comes from the server
+ * on every page render: a live stream is not needed here, and an extra connection per tab
+ * is needed even less.
  */
 export function MessagesLink({ unread, label }: { unread: number; label: string }) {
+  const t = useTranslations("common");
+
   return (
     <Link
       href="/messages"
-      aria-label={unread > 0 ? `${label}, непрочитанных: ${unread}` : label}
+      aria-label={unread > 0 ? t("withUnread", { label, count: unread }) : label}
       className="relative inline-flex size-9 items-center justify-center rounded-md hover:bg-muted"
     >
       <Mail className="size-4" />

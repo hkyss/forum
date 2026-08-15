@@ -12,13 +12,13 @@ import {
 import { roleEnum } from "./enums";
 
 /**
- * Таблицы, которыми владеет Better Auth. Имена свойств здесь обязаны совпадать с
- * именами его полей — адаптер ищет модель как `schema.user`, а поле как
- * `table[fieldName]`. Имя физической таблицы при этом произвольно.
+ * The tables Better Auth owns. The property names here have to match its field names — the
+ * adapter looks a model up as `schema.user` and a field as `table[fieldName]`. The physical
+ * table name is arbitrary.
  *
- * Колонки ниже разделены на два блока: то, что пишет Better Auth, и то, что
- * ведёт сам форум. У второго блока обязаны быть значения по умолчанию — Better
- * Auth вставляет строку участника, ничего о них не зная.
+ * The columns below split into two blocks: what Better Auth writes, and what the forum keeps
+ * itself. The second block must have defaults — Better Auth inserts the member row knowing
+ * nothing about them.
  */
 export const user = pgTable(
   "users",
@@ -29,31 +29,31 @@ export const user = pgTable(
     emailVerified: boolean("email_verified").notNull().default(false),
     image: text("image"),
 
-    // Объявлены как additionalFields в конфигурации Better Auth.
+    // Declared as additionalFields in the Better Auth configuration.
     username: text("username").notNull(),
-    locale: text("locale").notNull().default("ru"),
+    locale: text("locale").notNull().default("en"),
     timezone: text("timezone").notNull().default("UTC"),
     bio: text("bio"),
     website: text("website"),
     location: text("location"),
 
-    // Плагин two-factor.
+    // The two-factor plugin.
     twoFactorEnabled: boolean("two_factor_enabled").default(false),
 
-    // Плагин admin.
+    // The admin plugin.
     role: roleEnum("role").notNull().default("member"),
     banned: boolean("banned").default(false),
     banReason: text("ban_reason"),
     banExpires: timestamp("ban_expires", { withTimezone: true }),
 
-    // Ведёт форум. Better Auth об этих колонках не знает.
+    // Kept by the forum. Better Auth knows nothing about these columns.
     reputation: integer("reputation").notNull().default(0),
     topicsCount: integer("topics_count").notNull().default(0),
     postsCount: integer("posts_count").notNull().default(0),
     solutionsCount: integer("solutions_count").notNull().default(0),
-    /** Пока не наступил — участник не может писать. Мут, в отличие от бана, пускает читать. */
+    /** Until it passes the member cannot write. A mute, unlike a ban, still lets them read. */
     mutedUntil: timestamp("muted_until", { withTimezone: true }),
-    /** Снят с премодерации: первый пост принят модератором либо порог активности пройден. */
+    /** Lifted out of pre-moderation: a first post was accepted, or the activity threshold was met. */
     isTrusted: boolean("is_trusted").notNull().default(false),
     signature: text("signature"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
@@ -124,8 +124,8 @@ export const verification = pgTable(
 );
 
 /**
- * Плагинные таблицы Better Auth не получают createdAt/updatedAt автоматически —
- * у них ровно те поля, что объявил плагин.
+ * Better Auth's plugin tables do not get createdAt/updatedAt automatically — they have
+ * exactly the fields the plugin declared.
  */
 export const twoFactor = pgTable(
   "two_factors",
@@ -143,14 +143,14 @@ export const twoFactor = pgTable(
   (t) => [index("two_factors_user_idx").on(t.userId), index("two_factors_secret_idx").on(t.secret)]
 );
 
-/** Better Auth пишет сюда, когда rateLimit.storage === "database". */
+/** Better Auth writes here when rateLimit.storage === "database". */
 export const rateLimit = pgTable(
   "rate_limits",
   {
     id: text("id").primaryKey(),
     key: text("key").notNull(),
     count: integer("count").notNull(),
-    /** Better Auth хранит здесь миллисекунды эпохи, а не дату. */
+    /** Better Auth stores epoch milliseconds here, not a date. */
     lastRequest: bigint("last_request", { mode: "number" })
   },
   (t) => [uniqueIndex("rate_limits_key_key").on(t.key)]

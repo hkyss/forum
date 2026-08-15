@@ -1,10 +1,9 @@
 /**
- * Бейджи и дайджест против настоящей базы.
+ * Badges and the digest against a real database.
  *
- * Для бейджей важна идемпотентность: задача ставится после каждого сообщения, и
- * повторная выдача не должна ни поздравлять дважды, ни двигать счётчик.
- * Для дайджеста важнее другое — письмо не должно рассказывать о разделах, куда
- * получателю входа нет.
+ * For badges what matters is idempotence: the job is queued after every post, and awarding a
+ * badge again must neither congratulate twice nor move a counter. For the digest the concern
+ * is a different one — a letter must not tell its reader about sections they cannot enter.
  */
 import { eq, inArray, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -145,16 +144,16 @@ afterAll(async () => {
   await rawSql.end();
 });
 
-describe("выдача бейджей", () => {
-  it("выдаёт достигнутый порог и не выдаёт недостигнутый", async () => {
+describe("awarding badges", () => {
+  it("awards a reached threshold and not an unreached one", async () => {
     const awarded = await evaluateBadges(ids.member);
 
-    // Пять сообщений — «автор» заслужен; тысячи дней на форуме нет ни у кого.
+    // Five posts — "author" is earned; a thousand days on the forum nobody has.
     expect(awarded).toContain(badgeSlugs[0]);
     expect(awarded).not.toContain(badgeSlugs[1]);
   });
 
-  it("поздравляет ровно один раз", async () => {
+  it("congratulates exactly once", async () => {
     const before = await db.select().from(notification).where(eq(notification.userId, ids.member));
 
     const again = await evaluateBadges(ids.member);
@@ -165,7 +164,7 @@ describe("выдача бейджей", () => {
     expect(after.length).toBe(before.length);
   });
 
-  it("не двигает счётчик обладателей при повторном пересчёте", async () => {
+  it("does not move the holder count on a repeat recompute", async () => {
     await evaluateBadges(ids.member);
 
     const [row] = await db
@@ -176,7 +175,7 @@ describe("выдача бейджей", () => {
     expect(row.awardedCount).toBe(1);
   });
 
-  it("ручной бейдж автоматически не выдаётся", async () => {
+  it("a manual badge is never awarded automatically", async () => {
     const badges = await listBadges(viewerFor("member", "member"));
     const manual = badges.find((item) => item.slug === badgeSlugs[2]);
 
@@ -185,8 +184,8 @@ describe("выдача бейджей", () => {
   });
 });
 
-describe("ручная выдача", () => {
-  it("доступна админу и не доступна участнику", async () => {
+describe("awarding by hand", () => {
+  it("is open to an admin and closed to a member", async () => {
     const denied = await awardBadgeManually(viewerFor("member", "member"), {
       username: `${RUN}-member`,
       badgeSlug: badgeSlugs[2]
@@ -200,7 +199,7 @@ describe("ручная выдача", () => {
     expect(granted.ok).toBe(true);
   });
 
-  it("не выдаёт один бейдж дважды", async () => {
+  it("does not award one badge twice", async () => {
     const again = await awardBadgeManually(viewerFor("admin", "admin"), {
       username: `${RUN}-member`,
       badgeSlug: badgeSlugs[2]
@@ -208,10 +207,10 @@ describe("ручная выдача", () => {
 
     expect(again.ok).toBe(false);
     if (again.ok) return;
-    expect(again.error).toContain("уже есть");
+    expect(again.error.key).toBe("badgeAlreadyHeld");
   });
 
-  it("снимается вместе со счётчиком", async () => {
+  it("is removed along with the counter", async () => {
     const removed = await revokeBadge(viewerFor("admin", "admin"), {
       username: `${RUN}-member`,
       badgeSlug: badgeSlugs[2]
@@ -227,14 +226,14 @@ describe("ручная выдача", () => {
   });
 });
 
-describe("дайджест", () => {
+describe("the digest", () => {
   beforeAll(async () => {
     const open = await createTopic(viewerFor("member", "member"), {
       categorySlug: `${RUN}-open`,
       title: "Открытая тема для сводки",
       body: "Текст."
     });
-    if (!open.ok) throw new Error(open.error);
+    if (!open.ok) throw new Error(open.error.key);
     const [openRow] = await db.select().from(topic).where(eq(topic.slug, open.value.slug));
     topicIds.push(openRow.id);
 
@@ -243,12 +242,12 @@ describe("дайджест", () => {
       title: "Закрытая тема для сводки",
       body: "Текст."
     });
-    if (!closed.ok) throw new Error(closed.error);
+    if (!closed.ok) throw new Error(closed.error.key);
     const [closedRow] = await db.select().from(topic).where(eq(topic.slug, closed.value.slug));
     topicIds.push(closedRow.id);
   });
 
-  it("не показывает участнику темы из закрытого раздела", async () => {
+  it("does not show a member topics from a closed section", async () => {
     const since = new Date(Date.now() - 3600_000);
 
     const forMember = await buildDigest(viewerFor("member", "member"), since);
@@ -258,7 +257,7 @@ describe("дайджест", () => {
     expect(titles).not.toContain("Закрытая тема для сводки");
   });
 
-  it("модератору закрытая тема видна", async () => {
+  it("a moderator does see the closed topic", async () => {
     const since = new Date(Date.now() - 3600_000);
 
     const forStaff = await buildDigest(viewerFor("staff", "moderator"), since);
@@ -267,7 +266,7 @@ describe("дайджест", () => {
     expect(titles).toContain("Закрытая тема для сводки");
   });
 
-  it("считает непрочитанное, не попавшее в прежние письма", async () => {
+  it("counts unread items that did not make earlier letters", async () => {
     await db.insert(notification).values({
       userId: ids.member,
       type: "reply",
@@ -281,7 +280,7 @@ describe("дайджест", () => {
     expect(digest.missedNotifications).toBeGreaterThan(0);
   });
 
-  it("в очередь попадает тот, у кого сводка включена и срок вышел", async () => {
+  it("whoever has the digest on and is past due lands in the queue", async () => {
     await db.insert(digestPreference).values({
       userId: ids.member,
       enabled: true,
@@ -293,7 +292,7 @@ describe("дайджест", () => {
     expect(due).toContain(ids.member);
   });
 
-  it("выключенная сводка в очередь не попадает", async () => {
+  it("a switched-off digest never lands in the queue", async () => {
     await db
       .update(digestPreference)
       .set({ enabled: false })
@@ -304,8 +303,8 @@ describe("дайджест", () => {
   });
 });
 
-describe("отписка по ссылке из письма", () => {
-  it("выключает письма целиком, а не одну рассылку", async () => {
+describe("unsubscribing by a link from a letter", () => {
+  it("turns mail off entirely, not just one stream", async () => {
     const token = `${RUN}token`;
     await db.insert(unsubscribeToken).values({ token, userId: ids.admin });
 
@@ -329,7 +328,7 @@ describe("отписка по ссылке из письма", () => {
     expect(digest.enabled).toBe(false);
   });
 
-  it("на чужой токен не срабатывает", async () => {
+  it("does nothing for somebody else's token", async () => {
     const result = await unsubscribeByToken("такого-токена-нет");
     expect(result.ok).toBe(false);
   });

@@ -3,6 +3,7 @@
 import { BookmarkX, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { setBookmarkNoteAction, toggleBookmarkAction } from "@/app/actions/interactions";
@@ -12,20 +13,24 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import type { BookmarkItem } from "@/lib/forum/bookmarks";
 import { truncate } from "@/lib/utils";
+import { useServerError } from "@/components/server-error";
 
 export function BookmarkRow({ item }: { item: BookmarkItem }) {
+  const t = useTranslations("bookmarks");
+  const serverError = useServerError();
+  const common = useTranslations("common");
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [note, setNote] = useState(item.note ?? "");
   const [editing, setEditing] = useState(false);
   const [removed, setRemoved] = useState(false);
 
-  // Убранная закладка исчезает не сразу: пока строка на месте, действие можно
-  // отменить, не вспоминая, что именно там было.
+  // A removed bookmark does not vanish at once: while the row is still there the action can
+  // be undone without having to remember what was in it.
   if (removed) {
     return (
       <Card className="flex items-center justify-between gap-3 p-4 text-sm text-muted-foreground">
-        <span>Закладка убрана</span>
+        <span>{t("removed")}</span>
         <Button
           variant="ghost"
           size="sm"
@@ -43,7 +48,7 @@ export function BookmarkRow({ item }: { item: BookmarkItem }) {
             })
           }
         >
-          Вернуть
+          {t("undo")}
         </Button>
       </Card>
     );
@@ -54,7 +59,7 @@ export function BookmarkRow({ item }: { item: BookmarkItem }) {
       const result = await toggleBookmarkAction({ postId: item.postId, path: "/bookmarks" });
 
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(serverError(result.error));
         return;
       }
 
@@ -67,7 +72,7 @@ export function BookmarkRow({ item }: { item: BookmarkItem }) {
       const result = await setBookmarkNoteAction({ postId: item.postId, note });
 
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(serverError(result.error));
         return;
       }
 
@@ -99,11 +104,11 @@ export function BookmarkRow({ item }: { item: BookmarkItem }) {
                 {item.author.name}
               </Link>
             ) : (
-              <span>удалённый участник</span>
+              <span>{common("deletedMember")}</span>
             )}
             <span aria-hidden>·</span>
             <span>
-              сохранено <TimeAgo date={item.createdAt} />
+              {t("savedAt")} <TimeAgo date={item.createdAt} />
             </span>
           </p>
 
@@ -113,7 +118,7 @@ export function BookmarkRow({ item }: { item: BookmarkItem }) {
                 autoFocus
                 maxLength={300}
                 value={note}
-                placeholder="Зачем сохранили — заметку видите только вы"
+                placeholder={t("notePlaceholder")}
                 onChange={(event) => setNote(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") saveNote();
@@ -124,7 +129,7 @@ export function BookmarkRow({ item }: { item: BookmarkItem }) {
                 }}
               />
               <Button size="sm" onClick={saveNote} disabled={pending}>
-                Сохранить
+                {common("save")}
               </Button>
             </div>
           ) : note ? (
@@ -142,7 +147,7 @@ export function BookmarkRow({ item }: { item: BookmarkItem }) {
               className="mt-2 h-7 px-2"
               onClick={() => setEditing(true)}
             >
-              <Pencil /> Добавить заметку
+              <Pencil /> {t("addNote")}
             </Button>
           )}
         </div>
@@ -151,7 +156,7 @@ export function BookmarkRow({ item }: { item: BookmarkItem }) {
           variant="ghost"
           size="icon"
           className="size-8"
-          aria-label="Убрать из закладок"
+          aria-label={t("remove")}
           disabled={pending}
           onClick={remove}
         >

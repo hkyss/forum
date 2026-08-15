@@ -29,7 +29,7 @@ export function Label({ className, ...props }: ComponentProps<typeof LabelPrimit
   );
 }
 
-/** Поле формы: подпись, контрол, подсказка и ошибка — всегда в одном порядке. */
+/** A form field: label, control, hint and error, always in that order. */
 export function Field({
   label,
   hint,

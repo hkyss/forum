@@ -18,12 +18,12 @@ import type { Role } from "./db/schema";
 function member(overrides: Partial<CurrentUser> = {}): CurrentUser {
   return {
     id: "u1",
-    name: "Иван",
+    name: "Ivan",
     username: "ivan",
     email: "ivan@example.com",
     image: null,
     role: "member",
-    locale: "ru",
+    locale: "en",
     timezone: "UTC",
     reputation: 0,
     emailVerified: true,
@@ -63,32 +63,32 @@ const staffCategory = {
   isArchived: false
 };
 
-describe("ранги ролей", () => {
-  it("сравнивает роли по порядку", () => {
+describe("role ranks", () => {
+  it("compares roles in order", () => {
     expect(atLeast("admin", "moderator")).toBe(true);
     expect(atLeast("member", "moderator")).toBe(false);
     expect(atLeast("member", "member")).toBe(true);
   });
 
-  it("роль покрывает себя и всё, что ниже", () => {
+  it("a role covers itself and everything below it", () => {
     expect(rolesUpTo("member")).toEqual(["guest", "member"]);
     expect(rolesUpTo("guest")).toEqual(["guest"]);
   });
 });
 
-describe("кто вообще может писать", () => {
-  it("гость не может", () => {
+describe("who may write at all", () => {
+  it("a guest may not", () => {
     expect(canWriteAtAll(GUEST)).toBe(false);
-    expect(silenceReason(GUEST)).toContain("Войдите");
+    expect(silenceReason(GUEST)?.key).toBe("signInToWrite");
   });
 
-  it("участник без подтверждённой почты не может", () => {
+  it("a member without a confirmed email may not", () => {
     const v = viewer("member", { emailVerified: false });
     expect(canWriteAtAll(v)).toBe(false);
-    expect(silenceReason(v)).toContain("Подтвердите");
+    expect(silenceReason(v)?.key).toBe("confirmEmailToWrite");
   });
 
-  it("участник в муте не может, пока срок не вышел", () => {
+  it("a muted member may not until the deadline passes", () => {
     const muted = viewer("member", { mutedUntil: new Date(Date.now() + 3600_000) });
     expect(canWriteAtAll(muted)).toBe(false);
 
@@ -98,14 +98,14 @@ describe("кто вообще может писать", () => {
   });
 });
 
-describe("права на категорию", () => {
-  it("участник заводит темы в открытой категории и не заводит в закрытой", () => {
+describe("rights on a category", () => {
+  it("a member starts topics in an open category and not in a closed one", () => {
     const v = viewer("member");
     expect(canCreateTopic(v, openCategory)).toBe(true);
     expect(canCreateTopic(v, staffCategory)).toBe(false);
   });
 
-  it("модератор одной категории имеет права только в ней", () => {
+  it("a moderator of one category has rights only inside it", () => {
     const v = viewer("member", {}, ["c2"]);
 
     expect(isModeratorOf(v, "c2")).toBe(true);
@@ -113,7 +113,7 @@ describe("права на категорию", () => {
     expect(canCreateTopic(v, staffCategory)).toBe(true);
   });
 
-  it("в закрытую тему отвечает только модератор", () => {
+  it("only a moderator replies in a locked topic", () => {
     const locked = { isLocked: true };
 
     expect(canReply(viewer("member"), openCategory, locked)).toBe(false);
@@ -121,43 +121,43 @@ describe("права на категорию", () => {
     expect(canReply(viewer("member"), openCategory, { isLocked: false })).toBe(true);
   });
 
-  it("в архивной категории не отвечают даже модераторы", () => {
+  it("not even moderators reply in an archived category", () => {
     const archived = { ...openCategory, isArchived: true };
     expect(canReply(viewer("moderator"), archived, { isLocked: false })).toBe(false);
   });
 });
 
-describe("правка сообщений", () => {
+describe("editing posts", () => {
   const own = { authorId: "u1", createdAt: new Date() };
   const other = { authorId: "u2", createdAt: new Date() };
 
-  it("автор правит своё, чужое — нет", () => {
+  it("an author edits their own and not somebody else's", () => {
     const v = viewer("member");
     expect(canEditPost(v, own, "c1")).toBe(true);
     expect(canEditPost(v, other, "c1")).toBe(false);
   });
 
-  it("модератор правит чужое в своей категории", () => {
+  it("a moderator edits others' posts in their own category", () => {
     const v = viewer("member", {}, ["c1"]);
     expect(canEditPost(v, other, "c1")).toBe(true);
     expect(canEditPost(v, other, "c9")).toBe(false);
   });
 
-  it("замученный автор не правит даже своё", () => {
+  it("a muted author does not edit even their own", () => {
     const v = viewer("member", { mutedUntil: new Date(Date.now() + 3600_000) });
     expect(canEditPost(v, own, "c1")).toBe(false);
   });
 });
 
-describe("отметка решения", () => {
+describe("marking a solution", () => {
   const topic = { authorId: "u1", categoryId: "c1" };
 
-  it("работает только в категориях вопрос-ответ", () => {
+  it("works only in question-and-answer categories", () => {
     expect(canMarkSolution(viewer("member"), topic, "qa")).toBe(true);
     expect(canMarkSolution(viewer("member"), topic, "discussion")).toBe(false);
   });
 
-  it("чужую тему решённой отмечает только модератор", () => {
+  it("only a moderator marks somebody else's topic solved", () => {
     const stranger = { ...viewer("member"), user: member({ id: "u9" }) };
     expect(canMarkSolution(stranger, topic, "qa")).toBe(false);
     expect(canMarkSolution(viewer("moderator"), topic, "qa")).toBe(true);

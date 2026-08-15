@@ -3,13 +3,14 @@ import { db } from "../db";
 import { actionRate, bannedWord } from "../db/schema";
 import { getSettings } from "../settings";
 import type { Viewer } from "../permissions";
+import { err, type ForumError } from "../errors";
 
 export type SpamVerdict =
-  { allowed: true; needsReview: boolean } | { allowed: false; reason: string };
+  { allowed: true; needsReview: boolean } | { allowed: false; reason: ForumError };
 
 /**
- * Счётчик в скользящем окне. Живёт в Postgres, а не в памяти процесса —
- * иначе перезапуск приложения обнуляет все лимиты (см. ADR 0001).
+ * A sliding-window counter. It lives in Postgres rather than in process memory — otherwise
+ * restarting the application zeroes every limit (see ADR 0001).
  */
 export async function consumeRate(
   key: string,
@@ -42,26 +43,26 @@ export async function consumeRate(
 const LINK_PATTERN = /https?:\/\/|www\./i;
 
 /**
- * Единственная проверка публикуемого текста. Возвращает не «спам/не спам», а
- * что с ним делать: пропустить, отправить на разбор или отклонить.
+ * The single check on text being published. It answers not "spam or not" but what to do with
+ * it: let it through, send it for review, or refuse it.
  */
 export async function screenContent(viewer: Viewer, body: string): Promise<SpamVerdict> {
   const settings = await getSettings();
   const user = viewer.user;
 
-  if (!user) return { allowed: false, reason: "Требуется вход" };
+  if (!user) return { allowed: false, reason: err("signInRequired") };
 
   if (body.trim().length < settings.minPostLength) {
-    return { allowed: false, reason: "Сообщение слишком короткое" };
+    return { allowed: false, reason: err("postTooShort") };
   }
 
   if (body.length > settings.maxPostLength) {
-    return { allowed: false, reason: "Сообщение слишком длинное" };
+    return { allowed: false, reason: err("postTooLong") };
   }
 
   const withinRate = await consumeRate(`post:${user.id}`, settings.postsPerHour, 3600);
   if (!withinRate) {
-    return { allowed: false, reason: "Слишком много сообщений за час. Сделайте паузу." };
+    return { allowed: false, reason: err("tooManyPosts") };
   }
 
   const trusted = user.isTrusted || viewer.role === "moderator" || viewer.role === "admin";
@@ -69,7 +70,7 @@ export async function screenContent(viewer: Viewer, body: string): Promise<SpamV
   if (!trusted && settings.blockLinksForNewMembers && LINK_PATTERN.test(body)) {
     return {
       allowed: false,
-      reason: "Новым участникам пока нельзя публиковать ссылки"
+      reason: err("noLinksForNewMembers")
     };
   }
 
@@ -81,7 +82,7 @@ export async function screenContent(viewer: Viewer, body: string): Promise<SpamV
 
     if (!hit) continue;
     if (word.action === "block") {
-      return { allowed: false, reason: "Сообщение содержит запрещённые слова" };
+      return { allowed: false, reason: err("forbiddenWords") };
     }
     return { allowed: true, needsReview: true };
   }
@@ -90,7 +91,7 @@ export async function screenContent(viewer: Viewer, body: string): Promise<SpamV
   return { allowed: true, needsReview };
 }
 
-/** Регулярка приходит от админа, поэтому кривой шаблон не должен ронять форум. */
+/** The pattern comes from an admin, so a malformed one must not bring the forum down. */
 function safeRegexTest(pattern: string, value: string): boolean {
   try {
     return new RegExp(pattern, "iu").test(value);

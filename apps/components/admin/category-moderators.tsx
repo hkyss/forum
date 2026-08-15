@@ -2,12 +2,14 @@
 
 import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { setCategoryModeratorsAction } from "@/app/actions/admin-categories";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { useServerError } from "@/components/server-error";
 
 export function CategoryModerators({
   categoryId,
@@ -19,15 +21,17 @@ export function CategoryModerators({
   const router = useRouter();
   const [current, setCurrent] = useState(moderators.map((person) => person.username));
   const [input, setInput] = useState("");
+  const t = useTranslations("admin");
+  const serverError = useServerError();
   const [pending, startTransition] = useTransition();
 
-  /** Список отправляется целиком: сервер выставляет ровно то, что пришло. */
+  /** The whole list is submitted: the server sets exactly what arrived. */
   function save(next: string[]) {
     startTransition(async () => {
       const result = await setCategoryModeratorsAction({ id: categoryId, usernames: next });
 
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(serverError(result.error));
         return;
       }
 
@@ -41,7 +45,7 @@ export function CategoryModerators({
     const name = input.trim().replace(/^@/, "").toLowerCase();
     if (!name) return;
     if (current.includes(name)) {
-      toast.error("Этот участник уже модератор категории");
+      toast.error(t("alreadyModerator"));
       setInput("");
       return;
     }
@@ -57,7 +61,7 @@ export function CategoryModerators({
               @{username}
               <button
                 type="button"
-                aria-label={`Убрать @${username}`}
+                aria-label={t("removeModerator", { username })}
                 disabled={pending}
                 onClick={() => save(current.filter((item) => item !== username))}
                 className="rounded-full p-0.5 hover:bg-background/50"
@@ -68,13 +72,13 @@ export function CategoryModerators({
           ))}
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">Отдельных модераторов у категории нет.</p>
+        <p className="text-sm text-muted-foreground">{t("noOwnModerators")}</p>
       )}
 
       <div className="flex gap-2">
         <Input
           value={input}
-          placeholder="имя участника"
+          placeholder={t("usernamePlaceholder")}
           disabled={pending}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
@@ -85,7 +89,7 @@ export function CategoryModerators({
           }}
         />
         <Button variant="outline" onClick={add} disabled={pending || !input.trim()}>
-          Добавить
+          {t("add")}
         </Button>
       </div>
     </div>

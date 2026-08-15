@@ -12,8 +12,9 @@ import {
   setTopicFlags
 } from "@/lib/moderation/actions";
 import { getViewer } from "@/lib/permissions";
+import { err, type ForumError } from "@/lib/errors";
 
-type Result = { ok: true } | { ok: false; error: string };
+type Result = { ok: true } | { ok: false; error: ForumError };
 
 const flagsSchema = z.object({
   topicId: z.string().uuid(),
@@ -24,7 +25,7 @@ const flagsSchema = z.object({
 
 export async function setTopicFlagsAction(input: unknown): Promise<Result> {
   const parsed = flagsSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const result = await setTopicFlags(await getViewer(), parsed.data);
   if (!result.ok) return { ok: false, error: result.error };
@@ -41,7 +42,7 @@ const moveSchema = z.object({
 
 export async function moveTopicAction(input: unknown): Promise<Result> {
   const parsed = moveSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const result = await moveTopic(await getViewer(), parsed.data);
   if (!result.ok) return { ok: false, error: result.error };
@@ -58,7 +59,7 @@ const visibilitySchema = z.object({
 
 export async function setPostVisibilityAction(input: unknown): Promise<Result> {
   const parsed = visibilitySchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const result = await setPostVisibility(await getViewer(), parsed.data);
   if (!result.ok) return { ok: false, error: result.error };
@@ -85,7 +86,7 @@ const sanctionSchema = z.object({
 
 export async function applySanctionAction(input: unknown): Promise<Result> {
   const parsed = sanctionSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const { days, ...rest } = parsed.data;
   const result = await applySanction(await getViewer(), {
@@ -108,7 +109,7 @@ const reportSchema = z.object({
 
 export async function fileReportAction(input: unknown): Promise<Result> {
   const parsed = reportSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const result = await fileReport(await getViewer(), parsed.data);
   return result.ok ? { ok: true } : { ok: false, error: result.error };
@@ -122,7 +123,7 @@ const resolveSchema = z.object({
 
 export async function resolveReportAction(input: unknown): Promise<Result> {
   const parsed = resolveSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Некорректные данные" };
+  if (!parsed.success) return { ok: false, error: err("invalidData") };
 
   const result = await resolveReport(await getViewer(), parsed.data);
   if (!result.ok) return { ok: false, error: result.error };

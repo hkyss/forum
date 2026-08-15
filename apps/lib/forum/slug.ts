@@ -3,7 +3,7 @@ import { db } from "../db";
 import { transliterate } from "../auth/username";
 import { topic } from "../db/schema";
 
-/** Слаг темы: транслитерация заголовка плюс короткий суффикс от идентификатора. */
+/** A topic slug: a transliterated title plus a short suffix from the identifier. */
 export function slugify(value: string, maxLength = 60): string {
   const base = transliterate(value)
     .replace(/[^a-z0-9]+/g, "-")
@@ -16,9 +16,9 @@ export function slugify(value: string, maxLength = 60): string {
 }
 
 /**
- * Слаг тега алфавит не меняет: форум русскоязычный, и «знакомство» в адресе
- * читается лучше, чем «znakomstvo». Транслитерация остаётся у тем и имён
- * участников — их ссылки чаще уезжают в чужие системы.
+ * A tag slug does not change alphabet: a tag reads better in the community's own script than
+ * transliterated. Transliteration stays with topics and member names — their links travel into
+ * other people's systems more often.
  */
 export function tagSlug(value: string, maxLength = 40): string {
   const base = value
@@ -31,8 +31,8 @@ export function tagSlug(value: string, maxLength = 40): string {
 }
 
 /**
- * Сегмент адреса приходит в процентной кодировке — «знакомство» превращается
- * в «%D0%B7…», и без раскодирования такой слаг не найдётся в базе.
+ * An address segment arrives percent-encoded, and without decoding such a slug will not be
+ * found in the database.
  */
 export function decodeSlugParam(value: string): string {
   try {
@@ -43,8 +43,8 @@ export function decodeSlugParam(value: string): string {
 }
 
 /**
- * Слаг темы уникален глобально: так постоянная ссылка переживает перенос темы
- * в другую категорию, что модератор делает регулярно.
+ * A topic slug is globally unique: that way a permanent link survives a topic being moved to
+ * another category, which moderators do regularly.
  */
 export async function uniqueTopicSlug(title: string): Promise<string> {
   const base = slugify(title);

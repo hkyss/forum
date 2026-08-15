@@ -1,7 +1,7 @@
 /**
- * Опросы против настоящей базы. Главное здесь — арифметика: смена голоса не
- * должна оставлять следов, а «голосов» и «проголосовавших» при множественном
- * выборе — это разные числа.
+ * Polls against a real database. The subject here is arithmetic: changing a vote must leave no
+ * trace of the old one, and with several choices allowed, "votes" and "people who voted" are
+ * two different numbers.
  */
 import { eq, inArray, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -75,7 +75,7 @@ beforeAll(async () => {
     body: "Голосуем.",
     poll: { question: "Какой вариант?", options: ["Первый", "Второй", "Третий"] }
   });
-  if (!single.ok) throw new Error(single.error);
+  if (!single.ok) throw new Error(single.error.key);
   const [singleRow] = await db.select().from(topic).where(eq(topic.slug, single.value.slug));
   singleTopicId = singleRow.id;
   topicIds.push(singleRow.id);
@@ -91,7 +91,7 @@ beforeAll(async () => {
       isAnonymous: true
     }
   });
-  if (!multi.ok) throw new Error(multi.error);
+  if (!multi.ok) throw new Error(multi.error.key);
   const [multiRow] = await db.select().from(topic).where(eq(topic.slug, multi.value.slug));
   multiTopicId = multiRow.id;
   topicIds.push(multiRow.id);
@@ -114,26 +114,30 @@ afterAll(async () => {
   await rawSql.end();
 });
 
-describe("проверка перед созданием", () => {
-  it("требует хотя бы два разных варианта", () => {
-    expect(validatePoll({ question: "Вопрос?", options: ["Один"] })).toContain("два разных");
-    // Повторы схлопываются, поэтому два одинаковых — это один вариант.
-    expect(validatePoll({ question: "Вопрос?", options: ["Да", "да"] })).toContain("два разных");
-  });
-
-  it("не даёт выбрать больше вариантов, чем их есть", () => {
-    expect(validatePoll({ question: "Вопрос?", options: ["А", "Б"], maxChoices: 3 })).toContain(
-      "от одного"
+describe("validation before creating", () => {
+  it("requires at least two different options", () => {
+    expect(validatePoll({ question: "Вопрос?", options: ["Один"] })?.key).toBe(
+      "pollNeedsTwoOptions"
+    );
+    // Repeats collapse, so two identical options are one option.
+    expect(validatePoll({ question: "Вопрос?", options: ["Да", "да"] })?.key).toBe(
+      "pollNeedsTwoOptions"
     );
   });
 
-  it("пропускает нормальный опрос", () => {
+  it("will not let more options be chosen than exist", () => {
+    expect(validatePoll({ question: "Вопрос?", options: ["А", "Б"], maxChoices: 3 })?.key).toBe(
+      "pollMaxChoicesRange"
+    );
+  });
+
+  it("lets a normal poll through", () => {
     expect(validatePoll({ question: "Вопрос?", options: ["А", "Б", "В"] })).toBeNull();
   });
 });
 
-describe("опрос с одним выбором", () => {
-  it("создан вместе с темой и пока пуст", async () => {
+describe("a single-choice poll", () => {
+  it("is created with the topic and starts empty", async () => {
     const view = await optionsOf(singleTopicId);
 
     expect(view.question).toBe("Какой вариант?");
@@ -142,7 +146,7 @@ describe("опрос с одним выбором", () => {
     expect(view.canVote).toBe(true);
   });
 
-  it("считает голос и показывает выбор голосовавшему", async () => {
+  it("counts a vote and shows the voter their choice", async () => {
     const view = await optionsOf(singleTopicId);
     const first = view.options[0].id;
 
@@ -156,7 +160,7 @@ describe("опрос с одним выбором", () => {
     expect(after.options[0].share).toBe(1);
   });
 
-  it("смена голоса не оставляет следа на прежнем варианте", async () => {
+  it("changing a vote leaves no trace on the previous option", async () => {
     const view = await optionsOf(singleTopicId);
     const second = view.options[1].id;
 
@@ -165,11 +169,11 @@ describe("опрос с одним выбором", () => {
     const after = await optionsOf(singleTopicId);
     expect(after.options[0].votesCount).toBe(0);
     expect(after.options[1].votesCount).toBe(1);
-    // Проголосовавший по-прежнему один, а не два.
+    // Still one person who voted, not two.
     expect(after.votesCount).toBe(1);
   });
 
-  it("пустой выбор снимает голос", async () => {
+  it("an empty choice withdraws the vote", async () => {
     const view = await optionsOf(singleTopicId);
 
     await vote(viewerFor("anna"), { pollId: view.id, optionIds: [] });
@@ -180,7 +184,7 @@ describe("опрос с одним выбором", () => {
     expect(after.options.every((option) => option.votesCount === 0)).toBe(true);
   });
 
-  it("не принимает больше одного варианта", async () => {
+  it("does not accept more than one option", async () => {
     const view = await optionsOf(singleTopicId);
 
     const result = await vote(viewerFor("anna"), {
@@ -190,10 +194,10 @@ describe("опрос с одним выбором", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("не больше");
+    expect(result.error.key).toBe("tooManyChoices");
   });
 
-  it("не принимает вариант из чужого опроса", async () => {
+  it("does not accept an option from another poll", async () => {
     const single = await optionsOf(singleTopicId);
     const other = await optionsOf(multiTopicId);
 
@@ -204,12 +208,12 @@ describe("опрос с одним выбором", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("нет");
+    expect(result.error.key).toBe("optionNotInPoll");
   });
 });
 
-describe("опрос с несколькими выборами", () => {
-  it("различает голоса и проголосовавших", async () => {
+describe("a multiple-choice poll", () => {
+  it("tells votes apart from voters", async () => {
     const view = await optionsOf(multiTopicId);
 
     await vote(viewerFor("anna"), {
@@ -225,11 +229,11 @@ describe("опрос с несколькими выборами", () => {
 
     expect(after.options[0].votesCount).toBe(1);
     expect(after.options[1].votesCount).toBe(2);
-    // Три голоса, но проголосовавших двое — счётчик опроса считает людей.
+    // Three votes but two voters — the poll's counter counts people.
     expect(after.votesCount).toBe(2);
   });
 
-  it("анонимный опрос не раскрывает имена", async () => {
+  it("an anonymous poll does not reveal names", async () => {
     const view = await optionsOf(multiTopicId);
 
     expect(view.isAnonymous).toBe(true);
@@ -237,15 +241,15 @@ describe("опрос с несколькими выборами", () => {
   });
 });
 
-describe("закрытие", () => {
-  it("посторонний закрыть не может", async () => {
+describe("closing", () => {
+  it("an outsider cannot close it", async () => {
     const view = await optionsOf(multiTopicId);
 
     const result = await closePoll(viewerFor("anna"), view.id);
     expect(result.ok).toBe(false);
   });
 
-  it("автор темы закрывает, и голосовать больше нельзя", async () => {
+  it("the topic author closes it and voting stops", async () => {
     const view = await optionsOf(multiTopicId);
 
     const closed = await closePoll(viewerFor("author"), view.id);
@@ -261,7 +265,7 @@ describe("закрытие", () => {
     });
     expect(attempt.ok).toBe(false);
 
-    // Результаты после закрытия остаются видны — иначе голосование бессмысленно.
+    // Results stay visible after closing — otherwise the vote was pointless.
     expect(after.votesCount).toBe(2);
   });
 });

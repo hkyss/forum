@@ -4,9 +4,9 @@ import { topic, topicReadState } from "../db/schema";
 import type { Viewer } from "../permissions";
 
 /**
- * Побочные эффекты чтения темы: счётчик просмотров и отметка «дочитано до N».
- * Отделены от запросов намеренно — страница обязана отрисоваться, даже если
- * запись не удалась, поэтому ошибки здесь только логируются.
+ * The side effects of reading a topic: the view counter and the "read up to N" marker. Kept
+ * apart from the queries on purpose — the page has to render even if the write failed, so
+ * errors here are only logged.
  */
 export async function registerTopicView(
   viewer: Viewer,
@@ -31,14 +31,14 @@ export async function registerTopicView(
       })
       .onConflictDoUpdate({
         target: [topicReadState.userId, topicReadState.topicId],
-        // Назад отметка не откатывается: открытие первой страницы старой темы
-        // не должно делать её снова непрочитанной.
+        // The marker never rolls backwards: opening page one of an old topic must not make it
+        // unread again.
         set: {
           lastReadPosition: sql`greatest(${topicReadState.lastReadPosition}, ${lastVisiblePosition})`,
           lastReadAt: new Date()
         }
       });
   } catch (error) {
-    console.error("[reading] не удалось отметить просмотр темы", error);
+    console.error("[reading] could not record a topic view", error);
   }
 }

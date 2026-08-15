@@ -12,16 +12,16 @@ export type SearchHit = {
   authorName: string | null;
   authorUsername: string | null;
   createdAt: Date;
-  /** Готовый к вставке HTML: текст экранирован, совпадения обёрнуты в <mark>. */
+  /** HTML ready to insert: the text is escaped and the matches are wrapped in <mark>. */
   snippet: string;
   rank: number;
 };
 
 /**
- * ts_headline ничего не экранирует — он просто вставляет разделители в исходный
- * текст сообщения. Поэтому подсветка помечается парой символов, которых в
- * markdown не бывает, текст экранируется целиком, и только потом сентинелы
- * превращаются в теги. Иначе `<script>` из чужого поста уехал бы в выдачу.
+ * ts_headline escapes nothing — it simply inserts separators into the post's original text.
+ * So the highlight is marked with a pair of characters markdown never contains, the text is
+ * escaped whole, and only then do the sentinels become tags. Otherwise a `<script>` from
+ * somebody's post would ride into the results.
  */
 const HIGHLIGHT_OPEN = "«‹";
 const HIGHLIGHT_CLOSE = "›»";
@@ -37,9 +37,9 @@ function highlightToHtml(raw: string): string {
 }
 
 /**
- * Поиск по темам и сообщениям. Русская морфология даёт основную выдачу, а
- * триграммы по заголовку добирают опечатки, на которых словарь бессилен.
- * Отдельного поискового движка нет намеренно — см. ADR 0001.
+ * Search over topics and posts. The dictionary gives the main results, while trigrams over
+ * the title pick up the typos a dictionary is helpless against. There is deliberately no
+ * separate search engine — see ADR 0001.
  */
 export async function search(
   viewer: Viewer,
@@ -55,8 +55,8 @@ export async function search(
   }
 
   /*
-   * Условие доступа собирается Drizzle и ссылается на таблицу по её настоящему
-   * имени, поэтому в запросе ниже categories не переименовывается алиасом.
+   * The access condition is assembled by Drizzle and refers to the table by its real name, so
+   * the query below does not alias categories.
    */
   const visible = visibleCategoriesCondition(viewer);
   const categoryFilter = options.categorySlug
@@ -64,10 +64,10 @@ export async function search(
     : sql``;
 
   /*
-   * websearch_to_tsquery понимает кавычки и минус, то есть привычный людям
-   * синтаксис, и никогда не падает на кривом вводе — в отличие от to_tsquery.
+   * websearch_to_tsquery understands quotes and minus — the syntax people already know — and
+   * never falls over on malformed input, unlike to_tsquery.
    */
-  const tsquery = sql`websearch_to_tsquery('russian', ${trimmed})`;
+  const tsquery = sql`websearch_to_tsquery('forum_search', ${trimmed})`;
 
   const rows = await db.execute<{
     topic_id: string;
@@ -123,7 +123,7 @@ export async function search(
       users.username as author_username,
       matched.created_at,
       ts_headline(
-        'russian',
+        'forum_search',
         matched.body_markdown,
         ${tsquery},
         'MaxWords=40, MinWords=15, ShortWord=3, MaxFragments=1, StartSel=«‹, StopSel=›»'

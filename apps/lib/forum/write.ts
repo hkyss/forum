@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   category,
@@ -17,13 +17,14 @@ import { getSettings } from "../settings";
 import { screenContent } from "./antispam";
 import { attachPoll, validatePoll, type PollDraft } from "./polls";
 import { tagSlug, uniqueTopicSlug } from "./slug";
+import { err, type ForumError } from "../errors";
 
-export type WriteResult<T> = { ok: true; value: T } | { ok: false; error: string };
+export type WriteResult<T> = { ok: true; value: T } | { ok: false; error: ForumError };
 
 /**
- * Создание темы и ответа — единственные две точки, через которые контент
- * попадает на форум. Обе делают одно и то же в одном порядке: проверить права,
- * просеять текст, отрисовать markdown, записать в транзакции, разослать событие.
+ * Creating a topic and creating a reply are the only two points through which content
+ * reaches the forum. Both do the same things in the same order: check rights, sift the text,
+ * render markdown, write inside a transaction, broadcast the event.
  */
 export async function createTopic(
   viewer: Viewer,
@@ -32,12 +33,12 @@ export async function createTopic(
     title: string;
     body: string;
     tagSlugs?: string[];
-    /** Опрос заводится вместе с темой и живёт ровно столько же. */
+    /** A poll is created together with its topic and lives exactly as long. */
     poll?: PollDraft;
   }
 ): Promise<WriteResult<{ slug: string }>> {
   const author = viewer.user;
-  if (!author) return { ok: false, error: "Требуется вход" };
+  if (!author) return { ok: false, error: err("signInRequired") };
 
   const [categoryRow] = await db
     .select()
@@ -45,17 +46,17 @@ export async function createTopic(
     .where(eq(category.slug, input.categorySlug))
     .limit(1);
 
-  if (!categoryRow) return { ok: false, error: "Категория не найдена" };
+  if (!categoryRow) return { ok: false, error: err("categoryNotFound") };
   if (!canCreateTopic(viewer, categoryRow)) {
-    return { ok: false, error: "В этой категории вам нельзя создавать темы" };
+    return { ok: false, error: err("cannotStartTopicHere") };
   }
 
   const settings = await getSettings();
   const title = input.title.trim();
 
-  if (title.length < 3) return { ok: false, error: "Заголовок слишком короткий" };
+  if (title.length < 3) return { ok: false, error: err("titleTooShort") };
   if (title.length > settings.maxTopicTitleLength) {
-    return { ok: false, error: "Заголовок слишком длинный" };
+    return { ok: false, error: err("titleTooLong") };
   }
 
   if (input.poll) {
@@ -127,7 +128,7 @@ export async function createTopic(
         .where(eq(user.id, author.id));
     }
 
-    // Автор всегда следит за собственной темой.
+    // An author always follows their own topic.
     await tx
       .insert(subscription)
       .values({
@@ -149,8 +150,11 @@ export async function createTopic(
     isFirstPost: true
   });
 
-  // Счётчики автора изменились — бейджи могли догнать новый порог.
+  // The author's counters changed — a badge may have caught up with a new threshold.
   await enqueue(QUEUE.awardBadges, { userId: author.id });
+
+  // What the topic is about is now fixed, so it can be placed among the others.
+  await enqueue(QUEUE.embedTopic, { topicId: created.topicId });
 
   return { ok: true, value: { slug } };
 }
@@ -160,7 +164,7 @@ export async function createPost(
   input: { topicId: string; body: string; replyToPostId?: string }
 ): Promise<WriteResult<{ position: number; topicSlug: string }>> {
   const author = viewer.user;
-  if (!author) return { ok: false, error: "Требуется вход" };
+  if (!author) return { ok: false, error: err("signInRequired") };
 
   const [topicRow] = await db
     .select({
@@ -175,7 +179,7 @@ export async function createPost(
     .limit(1);
 
   if (!topicRow || topicRow.state === "deleted") {
-    return { ok: false, error: "Тема не найдена" };
+    return { ok: false, error: err("topicNotFound") };
   }
 
   const [categoryRow] = await db
@@ -184,9 +188,9 @@ export async function createPost(
     .where(eq(category.id, topicRow.categoryId))
     .limit(1);
 
-  if (!categoryRow) return { ok: false, error: "Категория не найдена" };
+  if (!categoryRow) return { ok: false, error: err("categoryNotFound") };
   if (!canReply(viewer, categoryRow, topicRow)) {
-    return { ok: false, error: "Здесь вам нельзя отвечать" };
+    return { ok: false, error: err("cannotReplyHere") };
   }
 
   const verdict = await screenContent(viewer, input.body);
@@ -198,13 +202,12 @@ export async function createPost(
 
   const created = await db.transaction(async (tx) => {
     /*
-     * Номер сообщения обязан быть уникальным внутри темы, а два ответа могут
-     * прийти одновременно. Блокировка строки темы сериализует именно эти две
-     * вставки и ничего больше.
+     * A post's position has to be unique within a topic, and two replies can arrive at the
+     * same time. Locking the topic row serialises exactly those two inserts and nothing else.
      *
-     * Номер берётся из максимума, а не из счётчика: разделение темы уносит
-     * часть сообщений и оставляет в нумерации пропуски — так постоянные ссылки
-     * на оставшиеся сообщения переживают разделение.
+     * The position comes from the maximum rather than from a counter: splitting a topic takes
+     * some posts away and leaves gaps in the numbering — which is how permanent links to the
+     * remaining posts survive a split.
      */
     await tx.select({ id: topic.id }).from(topic).where(eq(topic.id, topicRow.id)).for("update");
 
@@ -251,7 +254,7 @@ export async function createPost(
         .set({ postsCount: sql`${user.postsCount} + 1` })
         .where(eq(user.id, author.id));
     } else {
-      // Пост на премодерации не двигает тему в ленте и не меняет счётчики.
+      // A post awaiting review does not move the topic in the feed or change counters.
       await tx
         .update(topic)
         .set({ postsCount: sql`${topic.postsCount} + 1` })
@@ -289,7 +292,7 @@ export async function editPost(
   input: { postId: string; body: string; reason?: string }
 ): Promise<WriteResult<{ topicSlug: string; position: number }>> {
   const editor = viewer.user;
-  if (!editor) return { ok: false, error: "Требуется вход" };
+  if (!editor) return { ok: false, error: err("signInRequired") };
 
   const [row] = await db
     .select({
@@ -298,6 +301,7 @@ export async function editPost(
       createdAt: post.createdAt,
       bodyMarkdown: post.bodyMarkdown,
       position: post.position,
+      topicId: topic.id,
       topicSlug: topic.slug,
       categoryId: topic.categoryId
     })
@@ -306,9 +310,9 @@ export async function editPost(
     .where(eq(post.id, input.postId))
     .limit(1);
 
-  if (!row) return { ok: false, error: "Сообщение не найдено" };
+  if (!row) return { ok: false, error: err("postNotFound") };
   if (!canEditPost(viewer, row, row.categoryId)) {
-    return { ok: false, error: "Это сообщение вам нельзя править" };
+    return { ok: false, error: err("cannotEditPost") };
   }
 
   const verdict = await screenContent(viewer, input.body);
@@ -321,7 +325,7 @@ export async function editPost(
     now.getTime() - row.createdAt.getTime() < settings.silentEditWindowMinutes * 60_000;
 
   await db.transaction(async (tx) => {
-    // История хранит текст ДО правки, поэтому запись делается перед обновлением.
+    // History keeps the text from BEFORE the edit, so the row is written before the update.
     await tx.insert(postRevision).values({
       postId: row.id,
       editorId: editor.id,
@@ -329,7 +333,7 @@ export async function editPost(
       editReason: input.reason ?? null
     });
 
-    // Обложка живёт в первом посте: правка первого поста её и меняет.
+    // The cover lives in the first post: editing the first post is what changes it.
     if (row.position === 1) {
       await tx
         .update(topic)
@@ -343,7 +347,7 @@ export async function editPost(
         bodyMarkdown: input.body,
         bodyHtml: rendered.html,
         updatedAt: now,
-        // Правка в первые минуты не помечается: опечатки чинят сразу.
+        // An edit in the first minutes is not marked: typos get fixed straight away.
         ...(withinSilentWindow
           ? {}
           : {
@@ -355,16 +359,22 @@ export async function editPost(
       .where(eq(post.id, row.id));
   });
 
+  // Editing the first post changes what the topic is about, so its vector no longer matches
+  // the text it was made from. Replies do not: the topic is its opening question.
+  if (row.position === 1) {
+    await enqueue(QUEUE.embedTopic, { topicId: row.topicId });
+  }
+
   return { ok: true, value: { topicSlug: row.topicSlug, position: row.position } };
 }
 
-/** Мягкое удаление: строка остаётся, чтобы номера сообщений не поехали. */
+/** A soft delete: the row stays so that post positions do not shift. */
 export async function deletePost(
   viewer: Viewer,
   input: { postId: string; reason?: string }
 ): Promise<WriteResult<{ topicSlug: string }>> {
   const actor = viewer.user;
-  if (!actor) return { ok: false, error: "Требуется вход" };
+  if (!actor) return { ok: false, error: err("signInRequired") };
 
   const [row] = await db
     .select({
@@ -381,37 +391,111 @@ export async function deletePost(
     .where(eq(post.id, input.postId))
     .limit(1);
 
-  if (!row) return { ok: false, error: "Сообщение не найдено" };
+  if (!row) return { ok: false, error: err("postNotFound") };
   if (!canEditPost(viewer, row, row.categoryId)) {
-    return { ok: false, error: "Это сообщение вам нельзя удалить" };
+    return { ok: false, error: err("cannotDeletePost") };
   }
 
-  await db
-    .update(post)
-    .set({
-      state: "deleted",
-      deletedAt: new Date(),
-      deletedById: actor.id,
-      deleteReason: input.reason ?? null
-    })
-    .where(eq(post.id, row.id));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(post)
+      .set({
+        state: "deleted",
+        deletedAt: new Date(),
+        deletedById: actor.id,
+        deleteReason: input.reason ?? null
+      })
+      .where(eq(post.id, row.id));
 
-  if (row.authorId) {
-    await db
-      .update(user)
-      .set({ postsCount: sql`greatest(0, ${user.postsCount} - 1)` })
-      .where(eq(user.id, row.authorId));
-  }
+    await refreshTopicTail(tx, row.topicId);
+    await refreshCategoryCounters(tx, [row.categoryId]);
+
+    if (row.authorId) {
+      await tx
+        .update(user)
+        .set({ postsCount: sql`greatest(0, ${user.postsCount} - 1)` })
+        .where(eq(user.id, row.authorId));
+    }
+  });
 
   return { ok: true, value: { topicSlug: row.topicSlug } };
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/** Теги создаются на лету: отдельного справочника, который надо вести, нет. */
+/**
+ * Recomputes a topic's tail: last post, counters, number of participants.
+ *
+ * Recomputed rather than adjusted by steps, because the events that shift these numbers —
+ * deleting a post, merging, splitting — can move the last post as well as the count, and a
+ * counter that only ever grows drifts away from the posts that actually exist.
+ */
+export async function refreshTopicTail(tx: Tx, topicId: string): Promise<void> {
+  const [last] = await tx
+    .select({
+      id: post.id,
+      authorId: post.authorId,
+      createdAt: post.createdAt
+    })
+    .from(post)
+    .where(and(eq(post.topicId, topicId), eq(post.state, "visible")))
+    .orderBy(sql`${post.position} desc`)
+    .limit(1);
+
+  const [counts] = await tx
+    .select({
+      posts: sql<number>`count(*)::int`,
+      participants: sql<number>`count(distinct ${post.authorId})::int`
+    })
+    .from(post)
+    .where(and(eq(post.topicId, topicId), ne(post.state, "deleted")));
+
+  await tx
+    .update(topic)
+    .set({
+      postsCount: counts?.posts ?? 0,
+      participantsCount: Math.max(1, counts?.participants ?? 1),
+      lastPostId: last?.id ?? null,
+      lastPosterId: last?.authorId ?? null,
+      lastPostAt: last?.createdAt ?? undefined,
+      updatedAt: new Date()
+    })
+    .where(eq(topic.id, topicId));
+}
+
+/**
+ * Recomputes the totals a category shows from the topics it currently holds.
+ *
+ * Call it after anything that moves posts or topics across a category boundary. Only ever
+ * a couple of categories are involved in one such action, so a recount is cheaper than
+ * keeping every caller's arithmetic honest — and it repairs whatever drifted earlier.
+ */
+export async function refreshCategoryCounters(
+  tx: Tx,
+  categoryIds: (string | null | undefined)[]
+): Promise<void> {
+  const ids = [...new Set(categoryIds.filter((id): id is string => Boolean(id)))];
+
+  for (const id of ids) {
+    const [counts] = await tx
+      .select({
+        topics: sql<number>`count(*)::int`,
+        posts: sql<number>`coalesce(sum(${topic.postsCount}), 0)::int`
+      })
+      .from(topic)
+      .where(and(eq(topic.categoryId, id), ne(topic.state, "deleted")));
+
+    await tx
+      .update(category)
+      .set({ topicsCount: counts?.topics ?? 0, postsCount: counts?.posts ?? 0 })
+      .where(eq(category.id, id));
+  }
+}
+
+/** Tags are created on the fly: there is no separate directory anyone has to maintain. */
 async function attachTags(tx: Tx, topicId: string, labels: string[]): Promise<void> {
-  // Слаг склеивает написания вроде «Знакомство» и «знакомство», а имя хранит то,
-  // как тег набрали в первый раз — его и показывают в ленте и на странице тега.
+  // The slug collapses spellings like "Intro" and "intro", while the name keeps how the tag
+  // was first typed — and that is what the feed and the tag page show.
   const names = new Map<string, string>();
   for (const label of labels) {
     const slug = tagSlug(label, 40);
@@ -446,7 +530,7 @@ async function attachTags(tx: Tx, topicId: string, labels: string[]): Promise<vo
     );
 }
 
-/** Имена из упоминаний в идентификаторы. Несуществующие просто отбрасываются. */
+/** Names from mentions into identifiers. Ones that do not exist are simply dropped. */
 async function resolveMentions(usernames: string[]): Promise<string[]> {
   if (!usernames.length) return [];
 

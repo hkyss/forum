@@ -1,10 +1,10 @@
 /**
- * Объединение и разделение тем против настоящей базы.
+ * Merging and splitting topics against a real database.
  *
- * Здесь данные переезжают между строками, и главный вопрос один: что после
- * перестановки происходит со ссылками и с прочитанным. Проверяется, что номера
- * не сталкиваются, оставшиеся сообщения не переномеровываются, а слитая тема
- * продолжает уводить туда, где теперь разговор.
+ * Here data moves between rows, and one question matters: what happens to links and to what a
+ * reader had already read. The checks are that positions never collide, that the posts left
+ * behind are not renumbered, and that a merged topic keeps leading to wherever the conversation
+ * now is.
  */
 import { and, asc, eq, inArray, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -21,7 +21,13 @@ import {
   user
 } from "../lib/db/schema";
 import { createPost, createTopic } from "../lib/forum/write";
-import { mergedDestination, mergeTopics, splitTopic } from "../lib/moderation/topics";
+import {
+  clearDuplicate,
+  markDuplicate,
+  mergedDestination,
+  mergeTopics,
+  splitTopic
+} from "../lib/moderation/topics";
 import type { CurrentUser } from "../lib/auth/session";
 import type { Viewer } from "../lib/permissions";
 
@@ -54,9 +60,9 @@ const mod = () => viewerFor("mod", "moderator");
 const member = () => viewerFor("member", "member");
 
 /**
- * Набор создаёт больше сообщений в час, чем разрешает антиспам. Ограничение
- * верное и проверяется своим тестом, а здесь оно только мешает — поэтому окно
- * сбрасывается перед каждой записью.
+ * The suite writes more posts in an hour than the anti-spam limit allows. The limit is right
+ * and has a test of its own; here it is only in the way, so the window is reset before every
+ * write.
  */
 async function resetRate(): Promise<void> {
   await db.delete(actionRate).where(eq(actionRate.key, `post:${ids.member}`));
@@ -69,7 +75,7 @@ async function makeTopic(title: string, replies: string[]): Promise<string> {
     title,
     body: `Первое сообщение темы «${title}».`
   });
-  if (!created.ok) throw new Error(created.error);
+  if (!created.ok) throw new Error(created.error.key);
 
   const [row] = await db.select().from(topic).where(eq(topic.slug, created.value.slug));
   topicIds.push(row.id);
@@ -77,7 +83,7 @@ async function makeTopic(title: string, replies: string[]): Promise<string> {
   for (const body of replies) {
     await resetRate();
     const sent = await createPost(member(), { topicId: row.id, body });
-    if (!sent.ok) throw new Error(sent.error);
+    if (!sent.ok) throw new Error(sent.error.key);
   }
 
   return row.id;
@@ -151,8 +157,8 @@ afterAll(async () => {
   await rawSql.end();
 });
 
-describe("объединение", () => {
-  it("переносит сообщения в конец без столкновения номеров", async () => {
+describe("merging", () => {
+  it("moves posts to the end without a position collision", async () => {
     const target = await makeTopic("Тема-приёмник", ["Ответ приёмника."]);
     const source = await makeTopic("Тема-источник", ["Ответ источника.", "И ещё один."]);
 
@@ -163,7 +169,7 @@ describe("объединение", () => {
 
     const positions = await positionsOf(target);
 
-    // Приёмник имел номера 1–2, источник встал следом: 3–5, без пропусков.
+    // The destination held positions 1-2, the source landed after it: 3-5, with no gaps.
     expect(positions.map((row) => row.position)).toEqual([1, 2, 3, 4, 5]);
     expect(positions[2].body).toContain("Тема-источник");
 
@@ -174,7 +180,7 @@ describe("объединение", () => {
     expect(left).toHaveLength(0);
   });
 
-  it("исходная тема продолжает уводить туда, где теперь разговор", async () => {
+  it("the source topic keeps leading to where the conversation now is", async () => {
     const [sourceRow] = await db
       .select()
       .from(topic)
@@ -195,11 +201,11 @@ describe("объединение", () => {
     expect(destination).toBe(targetRow.slug);
   });
 
-  it("переносит прочитанное со сдвигом", async () => {
+  it("carries read markers over with an offset", async () => {
     const target = await makeTopic("Приёмник для прочитанного", ["Ответ."]);
     const source = await makeTopic("Источник для прочитанного", ["Ответ.", "Ещё."]);
 
-    // Читатель дочитал источник до конца.
+    // The reader had finished the source topic.
     await db.insert(topicReadState).values({
       userId: ids.mod,
       topicId: source,
@@ -213,11 +219,11 @@ describe("объединение", () => {
       .from(topicReadState)
       .where(and(eq(topicReadState.userId, ids.mod), eq(topicReadState.topicId, target)));
 
-    // Номера источника сдвинулись на 2 — отметка обязана сдвинуться так же.
+    // The source's positions moved by 2 — the read marker has to move with them.
     expect(state.lastReadPosition).toBe(5);
   });
 
-  it("переносит подписчиков исходной темы", async () => {
+  it("carries the source topic's subscribers over", async () => {
     const target = await makeTopic("Приёмник для подписок", []);
     const source = await makeTopic("Источник для подписок", ["Ответ."]);
 
@@ -228,11 +234,11 @@ describe("объединение", () => {
       .from(subscription)
       .where(and(eq(subscription.targetType, "topic"), eq(subscription.targetId, target)));
 
-    // Автор обеих тем один, поэтому подписка ровно одна, а не две.
+    // One author wrote both topics, so there is exactly one subscription, not two.
     expect(rows).toHaveLength(1);
   });
 
-  it("не сливает тему саму в себя и уже слитую", async () => {
+  it("will not merge a topic into itself or into an already merged one", async () => {
     const solo = await makeTopic("Одинокая тема", []);
 
     const itself = await mergeTopics(mod(), { sourceId: solo, targetId: solo });
@@ -247,10 +253,10 @@ describe("объединение", () => {
     const again = await mergeTopics(mod(), { sourceId: merged.id, targetId: solo });
     expect(again.ok).toBe(false);
     if (again.ok) return;
-    expect(again.error).toContain("уже влита");
+    expect(again.error.key).toBe("alreadyMerged");
   });
 
-  it("отказывается, если опрос есть в обеих темах", async () => {
+  it("refuses when both topics have a poll", async () => {
     await resetRate();
     const withPollA = await createTopic(member(), {
       categorySlug: `${RUN}-cat`,
@@ -277,10 +283,10 @@ describe("объединение", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("опрос");
+    expect(result.error.key).toBe("bothHavePolls");
   });
 
-  it("участнику объединение недоступно", async () => {
+  it("merging is closed to a member", async () => {
     const a = await makeTopic("Недоступное объединение А", []);
     const b = await makeTopic("Недоступное объединение Б", []);
 
@@ -289,8 +295,8 @@ describe("объединение", () => {
   });
 });
 
-describe("разделение", () => {
-  it("выносит выбранные сообщения и нумерует их с единицы", async () => {
+describe("splitting", () => {
+  it("splits out the chosen posts and numbers them from one", async () => {
     const source = await makeTopic("Тема, ушедшая в сторону", [
       "По делу.",
       "А вот тут началось другое.",
@@ -323,7 +329,7 @@ describe("разделение", () => {
     void posts;
   });
 
-  it("оставшимся сообщениям номера не меняет — ссылки на них живут", async () => {
+  it("leaves the remaining posts' positions alone so links to them survive", async () => {
     const [source] = await db
       .select()
       .from(topic)
@@ -332,12 +338,12 @@ describe("разделение", () => {
 
     const left = await positionsOf(source.id);
 
-    // Ушли номера 3 и 4; оставшиеся сохранили свои, в нумерации пропуск.
+    // Positions 3 and 4 left; the rest kept theirs, and the numbering has a gap.
     expect(left.map((row) => row.position)).toEqual([1, 2]);
     expect(source.postsCount).toBe(2);
   });
 
-  it("не выносит первое сообщение", async () => {
+  it("does not split out the first post", async () => {
     const source = await makeTopic("Тема с неприкосновенным первым", ["Ответ."]);
     const [opener] = await db
       .select({ id: post.id })
@@ -352,17 +358,17 @@ describe("разделение", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("Первое сообщение");
+    expect(result.error.key).toBe("cannotSplitFirstPost");
   });
 
-  it("не оставляет исходную тему пустой", async () => {
+  it("does not leave the source topic empty", async () => {
     const source = await makeTopic("Тема из двух сообщений", ["Единственный ответ."]);
     const rows = await db
       .select({ id: post.id })
       .from(post)
       .where(and(eq(post.topicId, source), eq(post.position, 2)));
 
-    // Унести можно только второе, и тогда останется первое — это допустимо.
+    // Only the second post can be taken, leaving the first — which is allowed.
     const ok = await splitTopic(mod(), {
       sourceId: source,
       postIds: rows.map((row) => row.id),
@@ -376,7 +382,7 @@ describe("разделение", () => {
     }
   });
 
-  it("не принимает сообщения из другой темы", async () => {
+  it("does not accept posts from another topic", async () => {
     const a = await makeTopic("Чужая тема А", ["Ответ."]);
     const b = await makeTopic("Чужая тема Б", ["Ответ."]);
 
@@ -393,10 +399,10 @@ describe("разделение", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("не из этой темы");
+    expect(result.error.key).toBe("postsFromAnotherTopic");
   });
 
-  it("рвёт ссылки ответов через границу разделения", async () => {
+  it("breaks reply links across the split boundary", async () => {
     const source = await makeTopic("Тема с ответами друг другу", []);
 
     const [opener] = await db
@@ -431,7 +437,71 @@ describe("разделение", () => {
 
     const [moved] = await db.select().from(post).where(eq(post.id, replyRow.id));
 
-    // Адресат остался в исходной теме, значит ссылка больше ни на что не ведёт.
+    // The post replied to stayed in the original topic, so the link now leads nowhere.
     expect(moved.replyToPostId).toBeNull();
+  });
+});
+
+/**
+ * A duplicate is the other answer to the question a merge answers, so what these check is the
+ * difference: the posts stay, the address stays, and the only things that change are a lock and
+ * a pointer.
+ */
+describe("marking a duplicate", () => {
+  it("locks the topic and points it at the original without moving anything", async () => {
+    const original = await makeTopic("Оригинальный вопрос", ["Ответ."]);
+    const repeat = await makeTopic("Тот же вопрос другими словами", ["Свой ответ.", "И ещё."]);
+
+    const result = await markDuplicate(mod(), { topicId: repeat, originalId: original });
+    expect(result.ok).toBe(true);
+
+    const [row] = await db.select().from(topic).where(eq(topic.id, repeat));
+    expect(row.duplicateOfId).toBe(original);
+    expect(row.isLocked).toBe(true);
+    expect(row.markedDuplicateAt).not.toBeNull();
+
+    // The posts are what separates this from a merge: they never move.
+    expect(await positionsOf(repeat)).toHaveLength(3);
+    expect(row.state).toBe("visible");
+    expect(row.mergedIntoId).toBeNull();
+  });
+
+  it("collapses a chain so the pointer always reaches the real original", async () => {
+    const original = await makeTopic("Первоисточник", []);
+    const first = await makeTopic("Первый повтор", []);
+    const second = await makeTopic("Второй повтор", []);
+
+    await markDuplicate(mod(), { topicId: first, originalId: original });
+    await markDuplicate(mod(), { topicId: second, originalId: first });
+
+    const [row] = await db.select().from(topic).where(eq(topic.id, second));
+    expect(row.duplicateOfId).toBe(original);
+  });
+
+  it("refuses a topic as a duplicate of itself", async () => {
+    const solo = await makeTopic("Сама по себе", []);
+    const result = await markDuplicate(mod(), { topicId: solo, originalId: solo });
+    expect(result.ok).toBe(false);
+  });
+
+  it("is closed to an ordinary member", async () => {
+    const original = await makeTopic("Оригинал для участника", []);
+    const repeat = await makeTopic("Повтор для участника", []);
+
+    const result = await markDuplicate(member(), { topicId: repeat, originalId: original });
+    expect(result.ok).toBe(false);
+  });
+
+  it("unlocks the topic again when the mark comes off", async () => {
+    const original = await makeTopic("Оригинал для снятия", []);
+    const repeat = await makeTopic("Повтор для снятия", []);
+
+    await markDuplicate(mod(), { topicId: repeat, originalId: original });
+    const cleared = await clearDuplicate(mod(), repeat);
+    expect(cleared.ok).toBe(true);
+
+    const [row] = await db.select().from(topic).where(eq(topic.id, repeat));
+    expect(row.duplicateOfId).toBeNull();
+    expect(row.isLocked).toBe(false);
   });
 });

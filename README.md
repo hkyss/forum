@@ -1,116 +1,150 @@
-# Форум
+# Forum
 
-Self-hosted движок форума: одна установка обслуживает одно сообщество. Категории
-с тегами, темы с линейной лентой сообщений, модерация, репутация, поиск с русской
-морфологией — и всё это на одном Postgres, без Redis и внешнего поискового движка.
+A self-hosted forum engine: one installation serves one community. Categories with tags,
+topics as a linear feed of posts, moderation, reputation, search that survives morphology and
+typos — all of it on a single Postgres, with no Redis and no external search engine.
 
-Локальная разработка идёт через [`devctl`](https://github.com/hkyss/devctl) поверх
-[skeleton](https://github.com/hkyss/skeleton) (пресет `next`). Продакшен-поставка
-лежит отдельно в [`deploy/`](deploy/).
+The interface ships in English; any other language is a message catalogue
+([why](docs/adr/0007-english-by-default-every-language-a-catalogue.md)).
 
-## Что внутри
+Local development runs through [`devctl`](https://github.com/hkyss/devctl) on top of
+[skeleton](https://github.com/hkyss/skeleton) (the `next` preset). The production delivery
+lives separately in [`deploy/`](deploy/).
 
-**Обсуждения.** Категории глубиной до двух уровней плюс сквозные теги. Тема —
-хронологическая лента сообщений с постоянными ссылками на каждое; ответ на
-конкретное сообщение существует как цитата, а не как узел дерева
-([почему](docs/adr/0002-categories-and-tags-not-a-forum-tree.md)). Категорию можно
-перевести в режим вопрос-ответ, тогда у темы появляется отмеченное решение.
+## What is inside
 
-**Тексты.** Markdown с тулбаром и предпросмотром, который рендерится тем же
-конвейером, что и опубликованный пост. Подсветка кода, таблицы, цитаты,
-упоминания `@имя`. HTML всегда санитизируется на сервере — это единственное место,
-где пользовательский текст превращается в разметку.
+**Discussions.** Categories up to two levels deep plus crosswise tags. A topic is a
+chronological feed of posts with a permanent link to each; a reply to a specific post exists
+as a quote, not as a node in a tree
+([why](docs/adr/0002-categories-and-tags-not-a-forum-tree.md)). A category carries two
+independent axes — mode (discussion or question-and-answer, which is where a marked solution
+comes from) and view (a list or a gallery of covers)
+([why two](docs/adr/0004-two-axes-mode-and-view.md)).
 
-**Люди.** Вход по паре почта-пароль с подтверждением адреса, сбросом пароля и
-двухфакторным подтверждением по TOTP. Внешних провайдеров нет намеренно: форум
-обязан работать без единого стороннего ключа. Роли — гость, участник, модератор,
-админ — плюс минимальные роли на каждой категории отдельно для чтения, создания
-тем и ответов ([почему так, а не ACL](docs/adr/0003-roles-with-per-category-rights.md)).
+**Text.** Markdown with a toolbar and a preview rendered by the same pipeline as a published
+post. Code highlighting, tables, quotes, `@name` mentions. HTML is always sanitised on the
+server — that is the only place user text becomes markup.
 
-**Модерация.** Жалобы с очередью разбора, премодерация первых сообщений новичков,
-стоп-слова, лимиты частоты, санкции (предупреждение, мут, бан), закрепление,
-закрытие, перенос, объединение и разделение тем. Перестановки не ломают ссылки:
-слитая тема остаётся по своему адресу и уводит на ту, в которую её влили, у
-оставшихся после разделения сообщений номера не меняются, а `/p/<id>` приводит к
-сообщению, где бы оно теперь ни лежало. Каждое действие модератора пишет аудит-запись в той же
-транзакции, что и само изменение.
+**People.** Sign-in by email and password, with address confirmation, password reset and
+two-factor confirmation over TOTP. There are deliberately no external providers: the forum has
+to work without a single third-party key. Roles are guest, member, moderator, admin — plus a
+minimum role on each category separately for reading, starting topics and replying
+([why not an ACL](docs/adr/0003-roles-with-per-category-rights.md)).
 
-**Внимание.** Подписки на темы и категории, закладки, счётчик непрочитанного,
-уведомления в интерфейсе живым потоком, письма на важное и Web Push.
-Эмодзи-реакции без даунвотов, репутация и бейджи.
+**Invites.** The forum can be closed and entered by code. A member issues a code within a
+quota, or a moderator issues one that is reusable and has any lifetime; an addressed code goes
+out by mail and is accepted only by the mailbox it was written for. The code is checked and
+spent when the member is created rather than in the form, so calling the API around the form
+gains nothing, and two people arriving on the last remaining use get in one at a time. A
+revoked invite stays in the list: who brought whom outlives the revocation.
 
-**Личное общение.** Диалоги на двоих и больше, вне категорий и вне видимости
-модерации. Игнор односторонний и накладывает его сам участник: заигнорированный
-не сможет ни начать новый диалог, ни дописать в старый, — в отличие от бана,
-который накладывает модератор и который действует для всех. Из диалога можно
-выйти, сохранив переписку доступной для чтения.
+**Moderation.** Reports with a review queue, pre-moderation of a newcomer's first posts, stop
+words, rate limits, sanctions (warning, mute, ban), pinning, locking, moving, merging and
+splitting topics. Rearranging never breaks links: a merged topic stays at its own address and
+leads to the one it was merged into, the positions of posts left after a split do not change,
+and `/p/<id>` reaches a post wherever it now lives. Every moderator action writes an audit
+entry in the same transaction as the change itself.
 
-**Файлы.** Аватары и вложения через одно хранилище с двумя реализациями:
-локальный том по умолчанию, S3-совместимое — переключением переменной. Картинки
-пересобираются при загрузке, поэтому EXIF с геометкой не доезжает до форума, а
-размер полотна ограничен. SVG и HTML не принимаются ни при каких настройках.
-Файл можно выбрать кнопкой, перетащить в редактор или вставить из буфера.
+**Attention.** Subscriptions to topics and categories, bookmarks, an unread counter, live
+in-app notifications over a stream, mail for what matters and Web Push. Emoji reactions with
+no downvotes, reputation and badges.
 
-**Поиск.** Полнотекстовый Postgres с русским словарём и устойчивостью к опечаткам
-через триграммы. Отдельный поисковый движок не нужен.
+**Private exchange.** Conversations between two people or more, outside the categories and
+outside moderation's view. An ignore is one-sided and placed by the member themselves: the
+ignored person can neither start a new conversation nor add to an old one — unlike a ban,
+which a moderator places and which holds for everyone. A conversation can be left while its
+contents stay readable.
 
-**Интерфейс.** Tailwind и Radix, светлая и тёмная темы, мобильная вёрстка,
-русский и английский языки — язык выбирается в профиле, а не префиксом в адресе,
-чтобы у темы был один канонический URL.
+**Files.** Avatars and attachments through one storage with two implementations: a local
+volume by default, S3-compatible by switching a variable. Images are re-encoded on upload, so
+EXIF with a geotag never reaches the forum and the canvas size is bounded. SVG and HTML are
+refused under any settings. A file can be picked with a button, dragged into the editor or
+pasted from the clipboard.
 
-## Запуск локально
+**Search.** Postgres full text with a dictionary chosen at install time and typo tolerance
+through trigrams. No separate search engine needed.
 
-Нужны Docker с Compose v2 и установленный `devctl`. Node на хост ставить не надо —
-всё живёт в контейнерах.
+**Meaning.** Beside the words, the forum keeps what a topic is *about*: a vector per topic,
+in the same Postgres through `pgvector` ([why](docs/adr/0005-semantic-layer-on-pgvector.md)).
+That is what powers the block of related reading under a topic, the tag suggestions in the
+composer, and the warning that fires while a title is still being typed — before a duplicate is
+published rather than after a moderator has to merge it. The model is multilingual and runs
+locally, so none of it needs an account or a key; an OpenAI-compatible endpoint can take over
+by setting one variable, and `EMBEDDINGS_DRIVER=off` removes the whole layer without touching
+anything else.
+
+**Interface.** A typographic system: what a person wrote is set in a serif, what the engine
+drew is set in a grotesque, and figures are monospaced with tabular digits. The engine itself
+is greyscale — the only colour on screen belongs to the community
+([why](docs/adr/0006-colour-belongs-to-the-community.md)). Tailwind and Radix, light and dark
+themes, mobile layout, and a language chosen in the profile rather than as a prefix in the
+address, so a topic has one canonical URL.
+
+## Running it locally
+
+You need Docker with Compose v2 and `devctl` installed. Node does not have to be on the host —
+everything lives in containers.
 
 ```bash
-devctl make setup     # .env и зависимости
-devctl up             # поднять стек
+devctl make setup     # .env and dependencies
+devctl up             # bring the stack up
 devctl exec -T --service app -- sh -lc 'cd /workspace/apps && npm run db:migrate && npm run db:seed'
 ```
 
-Открыть [http://forum.localhost](http://forum.localhost). Рядом поднимаются
-Mailpit (`http://mail.forum.localhost`) — там видны все письма — и консоль MinIO
+Open [http://forum.localhost](http://forum.localhost). Beside it come up Mailpit
+(`http://mail.forum.localhost`), where every letter is visible, and the MinIO console
 (`http://s3.forum.localhost`).
 
-Сид заводит администратора из `FORUM_ADMIN_EMAIL` / `FORUM_ADMIN_PASSWORD`
-(по умолчанию `admin@example.com` / `changeme`), трёх участников, дерево категорий
-с закрытым разделом и несколько живых обсуждений.
+The seed creates an administrator from `FORUM_ADMIN_EMAIL` / `FORUM_ADMIN_PASSWORD`
+(`admin@example.com` / `changeme` by default), three members, a tree of categories including a
+closed section, and a few live discussions.
 
-Фоновый воркер — письма, рассылка уведомлений, push, обслуживание:
+`FORUM_SEARCH_LANGUAGE` picks the Postgres dictionary that stems forum text — `english` by
+default. Changing it later rewrites both search columns, so choose it before the community
+arrives ([why](docs/adr/0007-english-by-default-every-language-a-catalogue.md)).
+
+The semantic layer needs `pgvector`, which the stock postgres image does not carry —
+`POSTGRES_IMAGE` in `.env` points at one that does. On first use the local model downloads its
+weights (a little over a hundred megabytes) into `storage/models`, once. A forum that already
+has content can fill in its vectors without waiting for the nightly pass:
+
+```bash
+devctl exec -T --service app -- sh -lc 'cd /workspace/apps && npm run embed:topics'
+```
+
+The background worker — mail, notification fan-out, push, maintenance:
 
 ```bash
 devctl make queue
 ```
 
-## Проверка
+## Checking it
 
 ```bash
-devctl make verify    # smoke + линт + формат + типы + тесты
-devctl make qa        # то же плюс аудит зависимостей
+devctl make verify    # smoke + lint + format + types + tests
+devctl make qa        # the same plus a dependency audit
 ```
 
-Продакшен-сборку локально запускайте при остановленном dev-сервере: оба пишут в
-`.next`, и сборка на живом сервере рушит инкрементальное состояние Turbopack —
-выглядит это как «приложение само остановилось».
+Run a production build locally only with the dev server stopped: both write to `.next`, and
+building against a live server wrecks Turbopack's incremental state — which looks like "the
+application stopped by itself".
 
 ```bash
 devctl down
 devctl exec --service app -- sh -lc 'cd /workspace/apps && NODE_ENV=production NEXT_OUTPUT=standalone npm run build'
 ```
 
-Юнит-тесты покрывают санитизацию Markdown и правила доступа; интеграционные бьют
-по настоящему Postgres — нумерацию сообщений при одновременных ответах, счётчики и
-видимость закрытых категорий. Сквозные сценарии на Playwright лежат в `apps/e2e`
-и гоняются против поднятого стека:
+Unit tests cover Markdown sanitisation and the access rules; integration tests hit a real
+Postgres — post numbering under simultaneous replies, counters, and the visibility of closed
+categories. End-to-end scenarios live in `apps/e2e` and run against a running stack:
 
 ```bash
 devctl exec -T --service app -- sh -lc 'cd /workspace/apps && npm run e2e'
 ```
 
-## Развёртывание
+## Deployment
 
-См. [`deploy/README.md`](deploy/README.md). Коротко:
+See [`deploy/README.md`](deploy/README.md). In short:
 
 ```bash
 cp deploy/.env.prod.example deploy/.env
@@ -118,47 +152,48 @@ $EDITOR deploy/.env
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
 ```
 
-Приложение дожидается базы, накатывает миграции и стартует. Обратный прокси с TLS —
-снаружи. Бэкапы: `./deploy/backup.sh`, восстановление: `./deploy/restore.sh`.
+The application waits for the database, applies migrations and starts. A TLS reverse proxy
+goes outside. Backups: `./deploy/backup.sh`, restore: `./deploy/restore.sh`.
 
-## Устройство
+## Layout
 
 ```text
 apps/
-  app/            маршруты Next.js: страницы, серверные действия, API
-  components/     UI-примитивы и компоненты форума
+  app/            Next.js routes: pages, server actions, API
+  components/     UI primitives and forum components
   lib/
-    db/schema/    таблицы Drizzle, сгруппированные по областям домена
-    auth/         конфигурация Better Auth, сессии, имена участников
-    forum/        чтение, запись, взаимодействия, поиск, антиспам
-    moderation/   действия модератора и аудит
-    notifications/рассылка и очередь уведомлений
-    markdown/     единственный путь из текста в HTML
-    permissions.ts  все решения о доступе
-  worker/         фоновый процесс на pg-boss
-  drizzle/        миграции
-deploy/           продакшен: образ, compose, бэкапы
-docs/adr/         решения, которые дорого разворачивать назад
-CONTEXT.md        глоссарий: как в этом проекте называются вещи
+    db/schema/    Drizzle tables grouped by area of the domain
+    auth/         Better Auth configuration, sessions, member names
+    forum/        reading, writing, interactions, search, anti-spam
+    moderation/   moderator actions and the audit trail
+    notifications/fan-out and the notification queue
+    markdown/     the single path from text to HTML
+    permissions.ts  every access decision
+  messages/       message catalogues, one file per language
+  worker/         the background process on pg-boss
+  drizzle/        migrations
+deploy/           production: image, compose, backups
+docs/adr/         decisions that are expensive to walk back
+CONTEXT.md        the glossary: what things are called in this project
 ```
 
-`CONTEXT.md` стоит прочитать первым: он фиксирует, что «бан» накладывает
-модератор, а «игнор» — сам участник, и что слово «тег» занято темами, поэтому
-`@имя` — это упоминание.
+`CONTEXT.md` is worth reading first: it records that a "ban" is placed by a moderator while an
+"ignore" is placed by the member, and that the word "tag" belongs to topics, which is why
+`@name` is a mention.
 
-Одно правило, о которое легко споткнуться: клиентский компонент не может
-импортировать **значение** из модуля, который тянет `lib/db` или
-`lib/permissions`, — вместе с ним в браузерный бандл уедет весь серверный слой и
-сборка упадёт на `next/headers`. Импорт типа безопасен, он стирается. Поэтому
-константы, нужные обеим сторонам, живут в модулях без зависимостей:
-`lib/moderation/labels.ts`, `lib/forum/poll-limits.ts`. Пакет `server-only` для
-этого не годится: те же доменные модули использует воркер и тесты, а он ломает
-любой импорт вне серверного компонента.
+One rule that is easy to trip over: a client component cannot import a **value** from a module
+that reaches `lib/db` or `lib/permissions` — the whole server layer would ride into the browser
+bundle with it and the build would fail on `next/headers`. A type import is safe; it is erased.
+So constants both sides need live in modules with no dependencies:
+`lib/moderation/labels.ts`, `lib/forum/poll-limits.ts`. The `server-only` package will not do
+here: the worker and the tests use those same domain modules, and it breaks any import outside
+a server component.
 
-## Границы
+## Boundaries
 
-- Один инстанс приложения. Горизонтальное масштабирование потребует вернуть Redis:
-  раздача событий идёт через `LISTEN`/`NOTIFY` ([ADR 0001](docs/adr/0001-postgres-as-the-only-datastore.md)).
-- Мультитенантности нет: одна установка — одно сообщество.
-- Скелетоновые файлы (`.docker/**`, `Makefile`, `scripts/**`, `.github/**`) не
-  трогаются, чтобы `devctl make skeleton.update` продолжал работать.
+- One application instance. Scaling out horizontally would mean bringing Redis back: events
+  are delivered over `LISTEN`/`NOTIFY`
+  ([ADR 0001](docs/adr/0001-postgres-as-the-only-datastore.md)).
+- No multi-tenancy: one installation, one community.
+- Skeleton-owned files (`.docker/**`, `Makefile`, `scripts/**`, `.github/**`) are left alone so
+  that `devctl make skeleton.update` keeps working.

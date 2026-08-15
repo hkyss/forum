@@ -5,6 +5,7 @@ import { slugify } from "../forum/slug";
 import { audit } from "../moderation/audit";
 import type { Viewer } from "../permissions";
 import type { WriteResult } from "../forum/write";
+import { err, type ForumError } from "../errors";
 
 export type AdminCategory = {
   id: string;
@@ -40,7 +41,7 @@ export type CategoryInput = {
   isArchived?: boolean;
 };
 
-/** Админ видит все категории, включая закрытые и архивные. */
+/** An admin sees every category, closed and archived ones included. */
 export async function adminListCategories(): Promise<AdminCategory[]> {
   const rows = await db.select().from(category).orderBy(asc(category.position), asc(category.name));
 
@@ -105,30 +106,30 @@ export async function getAdminCategory(id: string): Promise<AdminCategory | null
 }
 
 /**
- * Права на категорию обязаны быть согласованы: тот, кому нельзя читать, не может
- * ни завести тему, ни ответить. Иначе получается раздел, куда пишут вслепую.
+ * Rights on a category have to be consistent: someone who may not read can neither start a
+ * topic nor reply. Otherwise you get a section people post into blind.
  */
 function checkRoles(input: {
   minRoleRead: Role;
   minRoleCreateTopic: Role;
   minRoleReply: Role;
-}): string | null {
+}): ForumError | null {
   if (ROLE_RANK[input.minRoleCreateTopic] < ROLE_RANK[input.minRoleRead]) {
-    return "Создавать темы не может тот, кому нельзя читать раздел";
+    return err("readRequiredForTopics");
   }
   if (ROLE_RANK[input.minRoleReply] < ROLE_RANK[input.minRoleRead]) {
-    return "Отвечать не может тот, кому нельзя читать раздел";
+    return err("readRequiredForReplies");
   }
   return null;
 }
 
 /**
- * Родителем может быть только категория первого уровня: глубина ограничена
- * двумя уровнями намеренно, это позволяет решать доступ без рекурсии (ADR 0002).
+ * Only a first-level category can be a parent: the depth is limited to two levels on
+ * purpose, which is what lets access be decided without recursion (ADR 0002).
  */
-async function checkParent(parentId: string | null, selfId?: string): Promise<string | null> {
+async function checkParent(parentId: string | null, selfId?: string): Promise<ForumError | null> {
   if (!parentId) return null;
-  if (selfId && parentId === selfId) return "Категория не может быть родителем самой себе";
+  if (selfId && parentId === selfId) return err("categoryOwnParent");
 
   const [parent] = await db
     .select({ id: category.id, parentId: category.parentId })
@@ -136,8 +137,8 @@ async function checkParent(parentId: string | null, selfId?: string): Promise<st
     .where(eq(category.id, parentId))
     .limit(1);
 
-  if (!parent) return "Родительская категория не найдена";
-  if (parent.parentId) return "Глубже двух уровней вложенность не поддерживается";
+  if (!parent) return err("parentNotFound");
+  if (parent.parentId) return err("nestingTooDeep");
 
   if (selfId) {
     const [child] = await db
@@ -146,7 +147,7 @@ async function checkParent(parentId: string | null, selfId?: string): Promise<st
       .where(eq(category.parentId, selfId))
       .limit(1);
 
-    if (child) return "У этой категории есть подкатегории — её нельзя вложить в другую";
+    if (child) return err("categoryHasChildrenNesting");
   }
 
   return null;
@@ -171,14 +172,14 @@ export async function createCategory(
 ): Promise<WriteResult<{ id: string }>> {
   const actor = viewer.user;
   if (!actor || viewer.role !== "admin") {
-    return { ok: false, error: "Категориями управляет администратор" };
+    return { ok: false, error: err("categoriesAreAdminOnly") };
   }
 
   const name = input.name.trim();
-  if (name.length < 2) return { ok: false, error: "Название слишком короткое" };
+  if (name.length < 2) return { ok: false, error: err("nameTooShort") };
 
   const slug = await uniqueSlug(input.slug?.trim() || name, undefined);
-  if (!slug) return { ok: false, error: "Такой адрес уже занят — задайте другой" };
+  if (!slug) return { ok: false, error: err("slugTaken") };
 
   const roles = {
     minRoleRead: input.minRoleRead ?? "guest",
@@ -192,7 +193,7 @@ export async function createCategory(
   const parentError = await checkParent(input.parentId ?? null);
   if (parentError) return { ok: false, error: parentError };
 
-  // Новая категория встаёт в конец своего уровня.
+  // A new category goes to the end of its level.
   const [last] = await db
     .select({ position: category.position })
     .from(category)
@@ -239,17 +240,17 @@ export async function updateCategory(
 ): Promise<WriteResult<{ id: string }>> {
   const actor = viewer.user;
   if (!actor || viewer.role !== "admin") {
-    return { ok: false, error: "Категориями управляет администратор" };
+    return { ok: false, error: err("categoriesAreAdminOnly") };
   }
 
   const [existing] = await db.select().from(category).where(eq(category.id, id)).limit(1);
-  if (!existing) return { ok: false, error: "Категория не найдена" };
+  if (!existing) return { ok: false, error: err("categoryNotFound") };
 
   const name = input.name.trim();
-  if (name.length < 2) return { ok: false, error: "Название слишком короткое" };
+  if (name.length < 2) return { ok: false, error: err("nameTooShort") };
 
   const slug = await uniqueSlug(input.slug?.trim() || existing.slug, id);
-  if (!slug) return { ok: false, error: "Такой адрес уже занят — задайте другой" };
+  if (!slug) return { ok: false, error: err("slugTaken") };
 
   const roles = {
     minRoleRead: input.minRoleRead ?? existing.minRoleRead,
@@ -303,7 +304,7 @@ export async function updateCategory(
   return { ok: true, value: { id } };
 }
 
-/** Порядок в списке. Меняется обменом позиций с соседом того же уровня. */
+/** Order in the list. Changed by swapping positions with a neighbour on the same level. */
 export async function moveCategory(
   viewer: Viewer,
   id: string,
@@ -311,11 +312,11 @@ export async function moveCategory(
 ): Promise<WriteResult<null>> {
   const actor = viewer.user;
   if (!actor || viewer.role !== "admin") {
-    return { ok: false, error: "Категориями управляет администратор" };
+    return { ok: false, error: err("categoriesAreAdminOnly") };
   }
 
   const [current] = await db.select().from(category).where(eq(category.id, id)).limit(1);
-  if (!current) return { ok: false, error: "Категория не найдена" };
+  if (!current) return { ok: false, error: err("categoryNotFound") };
 
   const siblings = await db
     .select({ id: category.id, position: category.position })
@@ -330,8 +331,8 @@ export async function moveCategory(
   if (!swapWith) return { ok: true, value: null };
 
   await db.transaction(async (tx) => {
-    // Позиции переставляются по индексу в отсортированном списке: хранившиеся
-    // значения могли совпадать, и обмен «как есть» ничего бы не изменил.
+    // Positions are swapped by index in the sorted list: the stored values could have been
+    // equal, and swapping them as they are would change nothing.
     await tx.update(category).set({ position: index }).where(eq(category.id, swapWith.id));
     await tx
       .update(category)
@@ -343,17 +344,17 @@ export async function moveCategory(
 }
 
 /**
- * Удалять можно только пустую категорию. Внешние ключи это и так запрещают, но
- * отказ на уровне приложения объясняет причину, а не роняет запрос.
+ * Only an empty category can be deleted. Foreign keys forbid it anyway, but a refusal at the
+ * application level explains why instead of dropping the query.
  */
 export async function deleteCategory(viewer: Viewer, id: string): Promise<WriteResult<null>> {
   const actor = viewer.user;
   if (!actor || viewer.role !== "admin") {
-    return { ok: false, error: "Категориями управляет администратор" };
+    return { ok: false, error: err("categoriesAreAdminOnly") };
   }
 
   const [existing] = await db.select().from(category).where(eq(category.id, id)).limit(1);
-  if (!existing) return { ok: false, error: "Категория не найдена" };
+  if (!existing) return { ok: false, error: err("categoryNotFound") };
 
   const [child] = await db
     .select({ id: category.id })
@@ -362,7 +363,7 @@ export async function deleteCategory(viewer: Viewer, id: string): Promise<WriteR
     .limit(1);
 
   if (child) {
-    return { ok: false, error: "Сначала уберите или перенесите подкатегории" };
+    return { ok: false, error: err("categoryHasChildren") };
   }
 
   const [{ count }] = await db
@@ -371,10 +372,7 @@ export async function deleteCategory(viewer: Viewer, id: string): Promise<WriteR
     .where(eq(topic.categoryId, id));
 
   if (count > 0) {
-    return {
-      ok: false,
-      error: `В категории ${count} тем. Перенесите их или отправьте категорию в архив.`
-    };
+    return { ok: false, error: err("categoryHasTopics", { count }) };
   }
 
   await db.transaction(async (tx) => {
@@ -391,7 +389,7 @@ export async function deleteCategory(viewer: Viewer, id: string): Promise<WriteR
   return { ok: true, value: null };
 }
 
-/** Модераторы конкретной категории. Глобальные модераторы сюда не попадают. */
+/** Moderators of one category. Global moderators do not appear here. */
 export async function setCategoryModerators(
   viewer: Viewer,
   id: string,
@@ -399,7 +397,7 @@ export async function setCategoryModerators(
 ): Promise<WriteResult<{ assigned: string[] }>> {
   const actor = viewer.user;
   if (!actor || viewer.role !== "admin") {
-    return { ok: false, error: "Категориями управляет администратор" };
+    return { ok: false, error: err("categoriesAreAdminOnly") };
   }
 
   const wanted = [
@@ -416,7 +414,7 @@ export async function setCategoryModerators(
   if (people.length !== wanted.length) {
     const found = new Set(people.map((row) => row.username.toLowerCase()));
     const missing = wanted.filter((name) => !found.has(name));
-    return { ok: false, error: `Нет таких участников: ${missing.join(", ")}` };
+    return { ok: false, error: err("membersNotFound", { names: missing.join(", ") }) };
   }
 
   await db.transaction(async (tx) => {

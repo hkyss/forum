@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { startConversationAction } from "@/app/actions/messaging";
@@ -8,8 +9,12 @@ import { MarkdownEditor } from "@/components/forum/markdown-editor";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
+import { useServerError } from "@/components/server-error";
 
 export function NewConversationForm({ initialRecipient }: { initialRecipient: string }) {
+  const t = useTranslations("messages");
+  const serverError = useServerError();
+  const common = useTranslations("common");
   const router = useRouter();
   const [recipients, setRecipients] = useState(initialRecipient);
   const [subject, setSubject] = useState("");
@@ -26,7 +31,7 @@ export function NewConversationForm({ initialRecipient }: { initialRecipient: st
       .filter(Boolean);
 
     if (usernames.length === 0) {
-      setError("Укажите хотя бы одного собеседника");
+      setError(t("pickRecipient"));
       return;
     }
 
@@ -34,8 +39,8 @@ export function NewConversationForm({ initialRecipient }: { initialRecipient: st
       const result = await startConversationAction({ usernames, subject, body });
 
       if (!result.ok) {
-        setError(result.error);
-        toast.error(result.error);
+        setError(serverError(result.error));
+        toast.error(serverError(result.error));
         return;
       }
 
@@ -48,11 +53,7 @@ export function NewConversationForm({ initialRecipient }: { initialRecipient: st
     <div className="space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <Field
-        label="Кому"
-        htmlFor="recipients"
-        hint="Имена участников через запятую, например: olga, ivan"
-      >
+      <Field label={t("to")} htmlFor="recipients" hint={t("toHint")}>
         <Input
           id="recipients"
           value={recipients}
@@ -61,35 +62,35 @@ export function NewConversationForm({ initialRecipient }: { initialRecipient: st
         />
       </Field>
 
-      <Field label="Тема" htmlFor="subject">
+      <Field label={t("subject")} htmlFor="subject">
         <Input
           id="subject"
           maxLength={180}
           value={subject}
           onChange={(event) => setSubject(event.target.value)}
-          placeholder="О чём разговор?"
+          placeholder={t("subjectPlaceholder")}
         />
       </Field>
 
-      <Field label="Сообщение" htmlFor="pm-body">
+      <Field label={t("message")} htmlFor="pm-body">
         <MarkdownEditor
           id="pm-body"
           value={body}
           onChange={setBody}
           minRows={8}
-          placeholder="Текст сообщения. Поддерживается Markdown."
+          placeholder={t("bodyPlaceholder")}
         />
       </Field>
 
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={() => router.back()} disabled={pending}>
-          Отмена
+          {common("cancel")}
         </Button>
         <Button
           onClick={submit}
           disabled={pending || subject.trim().length < 2 || !body.trim() || !recipients.trim()}
         >
-          {pending ? "Отправляем…" : "Отправить"}
+          {pending ? t("sending") : t("send")}
         </Button>
       </div>
     </div>

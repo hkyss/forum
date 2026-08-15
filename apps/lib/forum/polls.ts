@@ -10,13 +10,14 @@ import {
   MAX_POLL_QUESTION,
   MIN_POLL_OPTIONS
 } from "./poll-limits";
+import { err, type ForumError } from "../errors";
 
 export type PollDraft = {
   question: string;
   options: string[];
   maxChoices?: number;
   isAnonymous?: boolean;
-  /** Через сколько дней голосование закроется. Пусто — бессрочно. */
+  /** In how many days the vote closes. Empty means open-ended. */
   daysOpen?: number | null;
 };
 
@@ -32,18 +33,18 @@ export type PollView = {
     id: string;
     text: string;
     votesCount: number;
-    /** Доля от числа проголосовавших, а не от числа голосов. */
+    /** A share of the people who voted, not of the votes cast. */
     share: number;
-    /** Пусто у анонимного опроса. */
+    /** Empty for an anonymous poll. */
     voters: { username: string; name: string }[];
   }[];
-  /** Что выбрал смотрящий. Пусто, если не голосовал. */
+  /** What the viewer chose. Empty if they have not voted. */
   myChoices: string[];
   canVote: boolean;
   canClose: boolean;
 };
 
-/** Нормализация вариантов: без пустых, без повторов, не длиннее ста символов. */
+/** Normalising options: no empties, no repeats, no longer than a hundred characters. */
 function normalizeOptions(options: string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -61,15 +62,15 @@ function normalizeOptions(options: string[]): string[] {
   return result;
 }
 
-export function validatePoll(draft: PollDraft): string | null {
-  if (draft.question.trim().length < 3) return "Слишком короткий вопрос";
+export function validatePoll(draft: PollDraft): ForumError | null {
+  if (draft.question.trim().length < 3) return err("pollQuestionTooShort");
 
   const options = normalizeOptions(draft.options);
-  if (options.length < MIN_POLL_OPTIONS) return "Нужно хотя бы два разных варианта";
+  if (options.length < MIN_POLL_OPTIONS) return err("pollNeedsTwoOptions");
 
   const maxChoices = draft.maxChoices ?? 1;
   if (maxChoices < 1 || maxChoices > options.length) {
-    return "Сколько вариантов можно выбрать — от одного до их числа";
+    return err("pollMaxChoicesRange");
   }
 
   return null;
@@ -78,8 +79,8 @@ export function validatePoll(draft: PollDraft): string | null {
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
- * Опрос заводится вместе с темой и живёт ровно столько же: уникальный индекс по
- * теме гарантирует, что второго опроса в ней не появится.
+ * A poll is created together with its topic and lives exactly as long: a unique index on the
+ * topic guarantees a second poll never appears in it.
  */
 export async function attachPoll(tx: Tx, topicId: string, draft: PollDraft): Promise<void> {
   const options = normalizeOptions(draft.options);
@@ -108,9 +109,9 @@ export async function attachPoll(tx: Tx, topicId: string, draft: PollDraft): Pro
 }
 
 /**
- * Опрос темы вместе с результатами. Счётчики видны всем и всегда — намеренно:
- * скрывать их до голосования значит хранить два разных представления одного и
- * того же, а `isAnonymous` прячет не числа, а имена проголосовавших.
+ * A topic's poll together with its results. The counts are visible to everyone, always, and
+ * deliberately so: hiding them until you vote would mean keeping two different views of the
+ * same thing, and `isAnonymous` hides the voters' names, not the numbers.
  */
 export async function getPoll(viewer: Viewer, topicId: string): Promise<PollView | null> {
   const [row] = await db
@@ -149,7 +150,7 @@ export async function getPoll(viewer: Viewer, topicId: string): Promise<PollView
         .where(and(eq(pollVote.pollId, row.id), eq(pollVote.userId, viewer.user.id)))
     : [];
 
-  // Имена показываем только у открытого опроса: у анонимного их нет по замыслу.
+  // Names are shown only for an open poll: an anonymous one has none by design.
   const voters = row.isAnonymous
     ? []
     : await db
@@ -209,15 +210,15 @@ export async function getPoll(viewer: Viewer, topicId: string): Promise<PollView
 }
 
 /**
- * Голос. Заменяет предыдущий выбор целиком, поэтому передумать можно до
- * закрытия — и это одна операция, а не «снять» плюс «поставить».
+ * A vote. It replaces the previous choice entirely, so anyone may change their mind until
+ * closing — and that is one operation, not "withdraw" plus "cast".
  */
 export async function vote(
   viewer: Viewer,
   input: { pollId: string; optionIds: string[] }
 ): Promise<WriteResult<{ voted: boolean }>> {
   const me = viewer.user;
-  if (!me) return { ok: false, error: "Требуется вход" };
+  if (!me) return { ok: false, error: err("signInRequired") };
 
   const [row] = await db
     .select({
@@ -233,9 +234,9 @@ export async function vote(
     .where(eq(poll.id, input.pollId))
     .limit(1);
 
-  if (!row) return { ok: false, error: "Опрос не найден" };
+  if (!row) return { ok: false, error: err("pollNotFound") };
   if (row.closesAt && row.closesAt.getTime() <= Date.now()) {
-    return { ok: false, error: "Голосование уже закрыто" };
+    return { ok: false, error: err("pollClosed") };
   }
 
   const [categoryRow] = await db
@@ -245,16 +246,16 @@ export async function vote(
     .limit(1);
 
   if (!categoryRow || !canReply(viewer, categoryRow, { isLocked: row.isLocked })) {
-    return { ok: false, error: "Здесь вам нельзя голосовать" };
+    return { ok: false, error: err("cannotVoteHere") };
   }
 
   const chosen = [...new Set(input.optionIds)];
   if (chosen.length > row.maxChoices) {
-    return { ok: false, error: `Можно выбрать не больше ${row.maxChoices}` };
+    return { ok: false, error: err("tooManyChoices", { max: row.maxChoices }) };
   }
 
-  // Варианты обязаны принадлежать этому опросу: иначе чужой идентификатор
-  // позволил бы накрутить счётчик в другом голосовании.
+  // The options have to belong to this poll: otherwise somebody else's identifier would let
+  // a counter in a different vote be inflated.
   const valid = chosen.length
     ? await db
         .select({ id: pollOption.id })
@@ -263,7 +264,7 @@ export async function vote(
     : [];
 
   if (valid.length !== chosen.length) {
-    return { ok: false, error: "Такого варианта в этом опросе нет" };
+    return { ok: false, error: err("optionNotInPoll") };
   }
 
   await db.transaction(async (tx) => {
@@ -297,8 +298,8 @@ export async function vote(
         .where(inArray(pollOption.id, chosen));
     }
 
-    // votesCount опроса — число проголосовавших, а не поданных голосов:
-    // при нескольких вариантах на человека второе всегда больше первого.
+    // A poll's votesCount is the number of people who voted, not of votes cast: with several
+    // options per person the second is always larger than the first.
     await tx
       .update(poll)
       .set({
@@ -310,13 +311,13 @@ export async function vote(
   return { ok: true, value: { voted: chosen.length > 0 } };
 }
 
-/** Досрочное закрытие — автором темы или модератором. */
+/** Closing early — by the topic's author or by a moderator. */
 export async function closePoll(
   viewer: Viewer,
   pollId: string
 ): Promise<WriteResult<{ closedAt: Date }>> {
   const me = viewer.user;
-  if (!me) return { ok: false, error: "Требуется вход" };
+  if (!me) return { ok: false, error: err("signInRequired") };
 
   const [row] = await db
     .select({
@@ -330,15 +331,15 @@ export async function closePoll(
     .where(eq(poll.id, pollId))
     .limit(1);
 
-  if (!row) return { ok: false, error: "Опрос не найден" };
+  if (!row) return { ok: false, error: err("pollNotFound") };
 
   const allowed = row.topicAuthorId === me.id || isModeratorOf(viewer, row.categoryId);
   if (!allowed) {
-    return { ok: false, error: "Закрыть опрос может автор темы или модератор" };
+    return { ok: false, error: err("pollClosedByAuthorOrModerator") };
   }
 
   if (row.closesAt && row.closesAt.getTime() <= Date.now()) {
-    return { ok: false, error: "Голосование уже закрыто" };
+    return { ok: false, error: err("pollClosed") };
   }
 
   const closedAt = new Date();

@@ -7,23 +7,23 @@ import { canWriteAtAll, type Viewer } from "../permissions";
 import { consumeRate } from "../forum/antispam";
 import { getSettings } from "../settings";
 import { buildKey, storage, urlFor } from "../storage";
+import { err, type ForumError } from "../errors";
 
 export type UploadResult =
   | { ok: true; id: string; url: string; name: string; isImage: boolean }
-  | { ok: false; error: string };
+  | { ok: false; error: ForumError };
 
 /**
- * Картинки пересобираются заново, а не сохраняются как пришли. Это разом решает
- * три задачи: срезает EXIF с геометкой и моделью камеры, ограничивает размер
- * полотна и гарантирует, что внутри действительно картинка, а не переименованный
- * исполняемый файл.
+ * Images are re-encoded rather than stored as they arrived. That settles three things at
+ * once: it strips EXIF with its geotag and camera model, bounds the canvas size, and
+ * guarantees that what is inside really is an image and not a renamed executable.
  */
 const MAX_IMAGE_SIDE = 1600;
 const AVATAR_SIDE = 400;
 
 /**
- * SVG не принимается ни при каких настройках: это XML со скриптами внутри, и
- * отдача его с нашего домена равносильна открытому XSS.
+ * SVG is refused under any settings: it is XML with scripts inside, and serving it from our
+ * own domain is equivalent to open XSS.
  */
 const FORBIDDEN_TYPES = new Set(["image/svg+xml", "text/html", "application/xhtml+xml"]);
 
@@ -35,40 +35,40 @@ export async function acceptUpload(
   kind: "avatar" | "attachment"
 ): Promise<UploadResult> {
   const me = viewer.user;
-  if (!me) return { ok: false, error: "Требуется вход" };
+  if (!me) return { ok: false, error: err("signInRequired") };
   if (!canWriteAtAll(viewer)) {
-    return { ok: false, error: "Загрузка доступна участникам с подтверждённой почтой" };
+    return { ok: false, error: err("uploadsNeedVerifiedEmail") };
   }
 
   const settings = await getSettings();
 
-  if (file.size === 0) return { ok: false, error: "Пустой файл" };
+  if (file.size === 0) return { ok: false, error: err("emptyFile") };
   if (file.size > settings.maxUploadBytes) {
     const limit = Math.round(settings.maxUploadBytes / 1024 / 1024);
-    return { ok: false, error: `Файл больше ${limit} МБ` };
+    return { ok: false, error: err("fileTooLarge", { limit }) };
   }
 
   const declaredType = file.type.toLowerCase();
   if (FORBIDDEN_TYPES.has(declaredType)) {
-    return { ok: false, error: "Такой тип файла не принимается" };
+    return { ok: false, error: err("fileTypeRejected") };
   }
 
   const allowed = kind === "avatar" ? [...IMAGE_TYPES] : settings.allowedUploadTypes;
   if (!allowed.includes(declaredType)) {
-    return { ok: false, error: "Такой тип файла не разрешён на форуме" };
+    return { ok: false, error: err("fileTypeNotAllowed") };
   }
 
-  // Двадцать файлов в час на участника: загрузка дороже поста и для диска, и для
-  // процессора, поэтому у неё свой счётчик.
+  // Twenty files an hour per member: an upload costs more than a post, both on disk and on
+  // the processor, so it has a counter of its own.
   const withinRate = await consumeRate(`upload:${me.id}`, 20, 3600);
   if (!withinRate) {
-    return { ok: false, error: "Слишком много загрузок за час. Сделайте паузу." };
+    return { ok: false, error: err("tooManyUploads") };
   }
 
   const original = Buffer.from(await file.arrayBuffer());
   const checksum = createHash("sha256").update(original).digest("hex");
 
-  // Один и тот же файл, загруженный повторно, не занимает место дважды.
+  // The same file uploaded again does not take up space twice.
   const [existing] = await db
     .select()
     .from(upload)
@@ -94,7 +94,7 @@ export async function acceptUpload(
 
   if (isImage) {
     const processed = await processImage(original, kind, declaredType);
-    if (!processed) return { ok: false, error: "Не удалось прочитать изображение" };
+    if (!processed) return { ok: false, error: err("imageUnreadable") };
 
     body = processed.body;
     mimeType = processed.mimeType;
@@ -149,7 +149,7 @@ async function processImage(
   height: number;
 } | null> {
   try {
-    // Анимацию у gif и webp надо сохранить, иначе картинка «умрёт» при пересборке.
+    // Animation in gif and webp has to be kept, or the picture dies on re-encoding.
     const animated = declaredType === "image/gif" || declaredType === "image/webp";
     const pipeline = sharp(input, { animated, limitInputPixels: 100_000_000 });
     const meta = await pipeline.metadata();
@@ -163,8 +163,8 @@ async function processImage(
             withoutEnlargement: true
           });
 
-    // Метаданные не переносятся: sharp по умолчанию их отбрасывает, и это ровно
-    // то поведение, которое здесь нужно.
+    // Metadata is not carried over: sharp discards it by default, and that is exactly the
+    // behaviour wanted here.
     const output =
       declaredType === "image/gif"
         ? await resized.gif().toBuffer({ resolveWithObject: true })
@@ -198,9 +198,9 @@ function extensionOf(name: string, mimeType: string): string {
 }
 
 /**
- * Имя показывается человеку и попадает в заголовок ответа, поэтому из него
- * вычищаются управляющие символы, кавычки и слэши: перевод строки в имени файла
- * позволил бы подделать заголовок ответа.
+ * The name is shown to a person and lands in a response header, so control characters,
+ * quotes and slashes are cleaned out of it: a newline in a filename would allow a response
+ * header to be forged.
  */
 function safeName(name: string): string {
   const cleaned = [...name]
@@ -213,5 +213,5 @@ function safeName(name: string): string {
     .slice(0, 120)
     .trim();
 
-  return cleaned || "файл";
+  return cleaned || "file";
 }

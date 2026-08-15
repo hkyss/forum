@@ -22,7 +22,7 @@ export function mailer(): Transporter {
 export type Letter = {
   to: string;
   subject: string;
-  /** Основной текст. Абзацы разделяются пустой строкой. */
+  /** The body. Paragraphs are separated by a blank line. */
   body: string;
   action?: { label: string; url: string };
   footnote?: string;
@@ -38,8 +38,8 @@ function escapeHtml(value: string): string {
 }
 
 /**
- * Одна вёрстка на все письма. Табличная и с инлайновыми стилями намеренно —
- * почтовые клиенты не умеют ничего другого.
+ * One layout for every letter. Table-based with inline styles on purpose — mail clients can
+ * do nothing else.
  */
 export function renderLetter(letter: Letter): { html: string; text: string } {
   const site = appUrl();
@@ -61,13 +61,13 @@ export function renderLetter(letter: Letter): { html: string; text: string } {
   const unsubscribe = letter.unsubscribeToken
     ? `<p style="margin:16px 0 0;font-size:12px;color:#6b7280">
          <a href="${site}/unsubscribe/${letter.unsubscribeToken}" style="color:#6b7280">
-           Отписаться от таких писем
+           Unsubscribe from letters like this
          </a>
        </p>`
     : "";
 
   const html = `<!doctype html>
-<html lang="ru"><body style="margin:0;padding:24px;background:#f3f4f6;
+<html lang="en"><body style="margin:0;padding:24px;background:#f3f4f6;
   font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#111827">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
     <tr><td align="center">
@@ -94,7 +94,7 @@ export function renderLetter(letter: Letter): { html: string; text: string } {
     letter.body,
     letter.action ? `\n${letter.action.label}: ${letter.action.url}` : "",
     letter.footnote ? `\n${letter.footnote}` : "",
-    letter.unsubscribeToken ? `\nОтписаться: ${site}/unsubscribe/${letter.unsubscribeToken}` : ""
+    letter.unsubscribeToken ? `\nUnsubscribe: ${site}/unsubscribe/${letter.unsubscribeToken}` : ""
   ]
     .filter(Boolean)
     .join("\n");
@@ -102,7 +102,7 @@ export function renderLetter(letter: Letter): { html: string; text: string } {
   return { html, text };
 }
 
-/** Ставит письмо в очередь. Отправкой занимается воркер. */
+/** Puts a letter on the queue. The worker does the sending. */
 export async function sendLetter(letter: Letter): Promise<void> {
   const { html, text } = renderLetter(letter);
   await enqueue(QUEUE.sendEmail, {
@@ -114,7 +114,7 @@ export async function sendLetter(letter: Letter): Promise<void> {
   });
 }
 
-/** Реальная доставка. Вызывается только из воркера. */
+/** The actual delivery. Called from the worker only. */
 export async function deliver(job: {
   to: string;
   subject: string;

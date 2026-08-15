@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
@@ -8,6 +9,7 @@ import { Field, Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth/client";
 
 export function ForgotPasswordForm() {
+  const t = useTranslations("auth");
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
@@ -17,22 +19,22 @@ export function ForgotPasswordForm() {
     setPending(true);
     await authClient.requestPasswordReset({ email, redirectTo: "/reset-password" });
     setPending(false);
-    // Ответ одинаковый независимо от того, есть такой адрес или нет: иначе
-    // форму можно использовать, чтобы проверять чужие адреса на регистрацию.
+    // The answer is the same whether the address exists or not: otherwise this form becomes
+    // a way to test whether someone else is registered here.
     setSent(true);
   }
 
   if (sent) {
     return (
       <Alert tone="success" className="mt-4">
-        Если такой адрес зарегистрирован, письмо со ссылкой уже отправлено.
+        {t("resetSentIfExists")}
       </Alert>
     );
   }
 
   return (
     <form onSubmit={submit} className="mt-5 space-y-4">
-      <Field label="Электронная почта" htmlFor="email">
+      <Field label={t("email")} htmlFor="email">
         <Input
           id="email"
           type="email"
@@ -44,13 +46,14 @@ export function ForgotPasswordForm() {
       </Field>
 
       <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Отправляем…" : "Прислать ссылку"}
+        {pending ? t("sending") : t("sendResetLink")}
       </Button>
     </form>
   );
 }
 
 export function ResetPasswordForm({ token }: { token: string }) {
+  const t = useTranslations("auth");
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -62,7 +65,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     setError(null);
 
     if (password !== repeat) {
-      setError("Пароли не совпадают");
+      setError(t("passwordsDiffer"));
       return;
     }
 
@@ -71,7 +74,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     setPending(false);
 
     if (failure) {
-      setError("Ссылка устарела. Запросите восстановление заново.");
+      setError(t("resetLinkExpired"));
       return;
     }
 
@@ -82,7 +85,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     <form onSubmit={submit} className="mt-5 space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <Field label="Новый пароль" htmlFor="password" hint="Не короче восьми символов">
+      <Field label={t("newPassword")} htmlFor="password" hint={t("passwordHint")}>
         <Input
           id="password"
           type="password"
@@ -94,7 +97,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
         />
       </Field>
 
-      <Field label="Повторите пароль" htmlFor="repeat">
+      <Field label={t("passwordAgain")} htmlFor="repeat">
         <Input
           id="repeat"
           type="password"
@@ -106,7 +109,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
       </Field>
 
       <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Сохраняем…" : "Задать пароль"}
+        {pending ? t("saving") : t("setPassword")}
       </Button>
     </form>
   );

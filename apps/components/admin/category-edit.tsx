@@ -1,11 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { updateCategoryAction } from "@/app/actions/admin-categories";
 import { CategoryForm, type CategoryDraft } from "@/components/admin/category-form";
 import type { AdminCategory } from "@/lib/admin/categories";
+import { useServerError } from "@/components/server-error";
 
 export function CategoryEdit({
   category,
@@ -16,6 +18,9 @@ export function CategoryEdit({
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const t = useTranslations("admin");
+  const serverError = useServerError();
+  const common = useTranslations("common");
   const [pending, startTransition] = useTransition();
 
   const [draft, setDraft] = useState<CategoryDraft>({
@@ -44,11 +49,11 @@ export function CategoryEdit({
       });
 
       if (!result.ok) {
-        setError(result.error);
+        setError(serverError(result.error));
         return;
       }
 
-      toast.success("Сохранено");
+      toast.success(t("saved"));
       router.refresh();
     });
   }
@@ -59,7 +64,7 @@ export function CategoryEdit({
       onChange={setDraft}
       parents={parents}
       selfId={category.id}
-      submitLabel="Сохранить"
+      submitLabel={common("save")}
       pending={pending}
       error={error}
       onSubmit={submit}

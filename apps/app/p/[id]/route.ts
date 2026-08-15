@@ -4,18 +4,17 @@ import { db } from "@/lib/db";
 import { post, topic } from "@/lib/db/schema";
 
 /**
- * Постоянная ссылка на сообщение по его идентификатору.
+ * A permanent link to a post by its identifier.
  *
- * Номер сообщения привязан к теме, а модератор темы двигает: объединяет,
- * разделяет, переносит. Идентификатор не меняется никогда, поэтому ссылка
- * такого вида переживает любую перестановку и приводит туда, где сообщение
- * лежит сейчас.
+ * A post's position is tied to its topic, and moderators move topics around: merging,
+ * splitting, relocating. The identifier never changes, so a link of this shape survives any
+ * rearrangement and leads to wherever the post is now.
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
   if (!/^[0-9a-f-]{36}$/i.test(id)) {
-    return new Response("Некорректная ссылка", { status: 400 });
+    return new Response("Invalid link", { status: 400 });
   }
 
   const [row] = await db
@@ -26,9 +25,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     .limit(1);
 
   if (!row) {
-    return new Response("Сообщение не найдено", { status: 404 });
+    return new Response("Post not found", { status: 404 });
   }
 
-  // Права проверит сама страница темы: сюда попадают и те, кому её не видно.
+  // The topic page checks the rights itself: people who cannot see it end up here too.
   redirect(`/t/${row.slug}#post-${row.position}`);
 }

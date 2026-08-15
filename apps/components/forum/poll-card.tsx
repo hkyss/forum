@@ -3,6 +3,7 @@
 import { BarChart3, Check, Lock } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { closePollAction, voteAction } from "@/app/actions/polls";
@@ -10,9 +11,13 @@ import { TimeAgo } from "@/components/forum/time-ago";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { PollView } from "@/lib/forum/polls";
-import { cn, formatCount } from "@/lib/utils";
+import { Count } from "@/components/forum/count";
+import { cn } from "@/lib/utils";
+import { useServerError } from "@/components/server-error";
 
 export function PollCard({ poll, topicSlug }: { poll: PollView; topicSlug: string }) {
+  const t = useTranslations("poll");
+  const serverError = useServerError();
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>(poll.myChoices);
   const [pending, startTransition] = useTransition();
@@ -30,7 +35,7 @@ export function PollCard({ poll, topicSlug }: { poll: PollView; topicSlug: strin
 
       if (current.includes(optionId)) return current.filter((id) => id !== optionId);
       if (current.length >= poll.maxChoices) {
-        toast.error(`Можно выбрать не больше ${poll.maxChoices}`);
+        toast.error(t("maxChoices", { count: poll.maxChoices }));
         return current;
       }
       return [...current, optionId];
@@ -42,12 +47,12 @@ export function PollCard({ poll, topicSlug }: { poll: PollView; topicSlug: strin
       const result = await voteAction({ pollId: poll.id, optionIds: selected, topicSlug });
 
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(serverError(result.error));
         setSelected(poll.myChoices);
         return;
       }
 
-      toast.success(result.voted ? "Голос учтён" : "Голос снят");
+      toast.success(result.voted ? t("voteCounted") : t("voteWithdrawn"));
       router.refresh();
     });
   }
@@ -56,10 +61,10 @@ export function PollCard({ poll, topicSlug }: { poll: PollView; topicSlug: strin
     startTransition(async () => {
       const result = await closePollAction({ pollId: poll.id, topicSlug });
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(serverError(result.error));
         return;
       }
-      toast.success("Голосование закрыто");
+      toast.success(t("closedToast"));
       router.refresh();
     });
   }
@@ -74,18 +79,18 @@ export function PollCard({ poll, topicSlug }: { poll: PollView; topicSlug: strin
 
         {poll.isClosed ? (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Lock className="size-3" /> голосование закрыто
+            <Lock className="size-3" /> {t("closed")}
           </span>
         ) : poll.closesAt ? (
           <span className="text-xs text-muted-foreground">
-            до <TimeAgo date={poll.closesAt} />
+            {t("until")} <TimeAgo date={poll.closesAt} />
           </span>
         ) : null}
       </div>
 
       <p className="mt-1 text-xs text-muted-foreground">
-        {multiple ? `можно выбрать до ${poll.maxChoices}` : "один вариант"}
-        {poll.isAnonymous ? " · анонимно" : " · видно, кто как проголосовал"}
+        {multiple ? t("upTo", { count: poll.maxChoices }) : t("oneChoice")}
+        {poll.isAnonymous ? ` · ${t("anonymous")}` : ` · ${t("namedVotes")}`}
       </p>
 
       <ul className="mt-3 space-y-1.5">
@@ -106,8 +111,8 @@ export function PollCard({ poll, topicSlug }: { poll: PollView; topicSlug: strin
                   mine ? "border-primary" : "border-border"
                 )}
               >
-                {/* Полоса результата — фон кнопки, а не отдельный элемент:
-                    так она не мешает попасть по варианту. */}
+                {/* The result bar is the button's own background rather than a separate
+                    element, so it never gets in the way of hitting the option. */}
                 <span
                   className="absolute inset-y-0 left-0 bg-accent/60"
                   style={{ width: `${percent}%` }}
@@ -143,7 +148,9 @@ export function PollCard({ poll, topicSlug }: { poll: PollView; topicSlug: strin
                       </Link>
                     </span>
                   ))}
-                  {option.voters.length > 8 ? ` и ещё ${option.voters.length - 8}` : ""}
+                  {option.voters.length > 8
+                    ? ` ${t("andMore", { count: option.voters.length - 8 })}`
+                    : ""}
                 </p>
               ) : null}
             </li>
@@ -153,36 +160,32 @@ export function PollCard({ poll, topicSlug }: { poll: PollView; topicSlug: strin
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <p className="text-xs text-muted-foreground">
-          {poll.votesCount === 0
-            ? "ещё никто не голосовал"
-            : formatCount(poll.votesCount, ["голос", "голоса", "голосов"])}
+          <Count kind="votes" count={poll.votesCount} />
         </p>
 
         <div className="ml-auto flex gap-2">
           {poll.canClose ? (
             <Button variant="ghost" size="sm" onClick={close} disabled={pending}>
-              Закрыть голосование
+              {t("closePoll")}
             </Button>
           ) : null}
 
           {poll.canVote ? (
             <Button size="sm" onClick={submit} disabled={pending || !changed}>
               {pending
-                ? "Считаем…"
+                ? t("counting")
                 : poll.myChoices.length > 0 && selected.length === 0
-                  ? "Снять голос"
+                  ? t("withdrawVote")
                   : poll.myChoices.length > 0
-                    ? "Изменить голос"
-                    : "Проголосовать"}
+                    ? t("changeVote")
+                    : t("vote")}
             </Button>
           ) : null}
         </div>
       </div>
 
       {!poll.canVote && !poll.isClosed ? (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Голосовать могут участники, которым можно отвечать в этой категории.
-        </p>
+        <p className="mt-2 text-xs text-muted-foreground">{t("whoCanVote")}</p>
       ) : null}
     </Card>
   );

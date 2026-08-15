@@ -1,151 +1,166 @@
-# Форум
+# Forum
 
-Self-hosted движок форума: одна установка обслуживает одно сообщество. Люди читают и ведут
-обсуждения, разложенные по категориям и размеченные тегами; модераторы держат порядок.
+A self-hosted forum engine: one installation serves one community. People read and hold
+discussions sorted into categories and marked with tags; moderators keep order.
 
-## Язык
+The engine speaks English by default and any other language through a message catalogue
+(see [ADR 0007](docs/adr/0007-english-by-default-every-language-a-catalogue.md)). This
+glossary is the canonical vocabulary — the names below are what things are called in the
+code, in the schema and in conversation. Their Russian, German or Polish wording lives in
+`apps/messages/`, where it can be revised without touching the model.
 
-### Контент
+## Language
 
-**Категория**:
-Раздел форума, внутри которого живут темы. Вложенность не глубже двух уровней.
-_Avoid_: раздел, форум, борда, подфорум
+### Content
 
-**Режим категории**:
-Что происходит с темой внутри категории: обычное обсуждение или вопрос-ответ, где
-у темы появляется [[решение]]. Не зависит от [[вида категории]].
-_Avoid_: тип категории, формат категории
+**Category**:
+A section of the forum that topics live in. Never nested deeper than two levels.
+_Avoid_: forum, board, subforum, channel
 
-**Вид категории**:
-Как категория показывает свои темы: списком или галереей. Не зависит от
-[[режима категории]] — раздел «определите по фото» галерейный и вопрос-ответный
-одновременно. Слово «лента» здесь не годится: оно занято постами внутри [[темы]].
-_Avoid_: раскладка, лейаут, вид ленты
+**Category mode**:
+What happens to a topic inside the category: an ordinary discussion, or question-and-answer
+where the topic gains a [[solution]]. Independent of [[category view]].
+_Avoid_: category type, category format
 
-**Тег**:
-Поперечная метка темы, не зависящая от того, в какой она категории.
-_Avoid_: метка, лейбл, ярлык
+**Category view**:
+How a category shows its topics: as a list or as a gallery. Independent of
+[[category mode]] — an "identify this from a photo" section is a gallery and a
+question-and-answer section at the same time. The word "feed" will not do here: it is taken
+by the posts inside a [[topic]].
+_Avoid_: layout, feed view
 
-**Тема**:
-Одно обсуждение: заголовок и хронологическая лента постов внутри одной категории.
-_Avoid_: тред, топик, обсуждение, ветка
+**Tag**:
+A crosswise label on a topic, independent of which category the topic is in.
+_Avoid_: label, marker, keyword
 
-**Пост**:
-Одно сообщение в ленте темы. Первый пост неотделим от темы и содержит её содержание.
-_Avoid_: сообщение, комментарий, реплай, ответ
+**Topic**:
+One discussion: a title and a chronological feed of posts inside one category.
+_Avoid_: thread, subject
 
-**Решение**:
-Пост, помеченный как закрывающий вопрос темы. Существует только в категориях, чей
-[[режим категории]] — вопрос-ответ.
-_Avoid_: лучший ответ, принятый ответ, правильный ответ
+**Post**:
+One message in a topic's feed. The first post is inseparable from the topic and carries what
+the topic is about.
+_Avoid_: message, comment, reply, entry
 
-**Дубликат**:
-Тема, закрытая как повтор другой, с постоянной ссылкой на оригинал. Закрывает
-модератор; движок лишь предупреждает автора о похожих темах до публикации.
-_Avoid_: копия, повтор, кросспост
+**Solution**:
+The post marked as closing the topic's question. Exists only in categories whose
+[[category mode]] is question-and-answer.
+_Avoid_: best answer, accepted answer, correct answer
 
-**Реакция**:
-Эмодзи-отклик участника на пост. От одного участника — не больше одной реакции каждого типа.
-_Avoid_: лайк, голос, оценка, апвоут
+**Duplicate**:
+A topic closed as a repeat of another, with a permanent link to the original. A moderator
+closes it; the engine only warns an author about similar topics before they publish.
+_Avoid_: copy, repost, crosspost
 
-**Опрос**:
-Голосование, прикреплённое к теме её автором.
-_Avoid_: голосовалка, poll
+**Reaction**:
+A member's emoji response to a post. No more than one reaction of each kind per member.
+_Avoid_: like, vote, rating, upvote
 
-### Люди
+**Poll**:
+A vote attached to a topic by its author.
+_Avoid_: survey, ballot
 
-**Участник**:
-Зарегистрированный человек с профилем, репутацией и историей постов.
-_Avoid_: юзер, пользователь, мембер, аккаунт
+### People
 
-**Гость**:
-Неаутентифицированный посетитель. Может только читать то, что открыто всем.
-_Avoid_: аноним, незарегистрированный
+**Member**:
+A registered person with a profile, reputation and a history of posts.
+_Avoid_: user, account
 
-**Модератор**:
-Участник с правом модерации — либо на всём форуме, либо в конкретной категории.
-_Avoid_: модер, смотрящий
+**Guest**:
+An unauthenticated visitor. Can only read what is open to everyone.
+_Avoid_: anonymous, unregistered
 
-**Админ**:
-Участник с полным доступом к настройкам форума, категориям и управлению людьми.
-_Avoid_: суперюзер, овнер, владелец
+**Moderator**:
+A member with the right to moderate — either across the whole forum or in one category.
+_Avoid_: mod, staff
 
-**Репутация**:
-Накопленное числовое выражение полезности участника для сообщества.
-_Avoid_: карма, рейтинг, очки
+**Admin**:
+A member with full access to forum settings, categories and people.
+_Avoid_: superuser, owner, root
 
-**Бейдж**:
-Награда, выдаваемая участнику автоматически за достигнутое условие.
-_Avoid_: ачивка, значок, награда
+**Invite**:
+A code that brings a new [[member]] onto a closed forum. Issued for a period and a number of
+uses, and may be addressed — then only one mailbox may accept it. It can be revoked, but it
+does not disappear: people may already have arrived through it.
+_Avoid_: invitation code, access key, referral
 
-### Личное общение
+**Reputation**:
+The accumulated numeric expression of how useful a member has been to the community.
+_Avoid_: karma, score, points
 
-**Диалог**:
-Приватная переписка двух или более участников, живущая вне категорий.
-_Avoid_: чат, личка, беседа, тред ЛС
+**Badge**:
+An award granted to a member automatically once a condition is met.
+_Avoid_: achievement, trophy, medal
 
-**Личное сообщение**:
-Одно сообщение внутри диалога.
-_Avoid_: ЛС, приватка, DM
+### Private exchange
 
-**Игнор**:
-Личное решение участника не получать диалоги от другого и не видеть его посты.
-Накладывается самим участником и действует только для него.
-_Avoid_: блокировка, бан, чёрный список
+**Conversation**:
+A private exchange between two or more members, living outside the categories.
+_Avoid_: chat, DM thread, inbox
 
-### Внимание и возвращение
+**Private message**:
+One message inside a conversation.
+_Avoid_: DM, PM
 
-**Подписка**:
-Согласие получать уведомления о новом в конкретной теме, категории или по тегу.
-_Avoid_: слежение, отслеживание, вотч
+**Ignore**:
+A member's own decision not to receive conversations from another and not to see their
+posts. Placed by the member, and in force only for them.
+_Avoid_: block, blacklist, mute
 
-**Закладка**:
-Личная пометка темы или поста для быстрого возврата. Уведомлений не порождает.
-_Avoid_: избранное, фаворит, сохранённое
+### Attention and return
 
-**Упоминание**:
-Ссылка на участника внутри текста поста, порождающая ему уведомление.
-_Avoid_: меншн, тег (слово «тег» занято темами)
+**Subscription**:
+Consent to be notified about what is new in a particular topic, category or tag.
+_Avoid_: watching, following, tracking
 
-**Черновик**:
-Незаконченный текст темы или поста, видимый только автору и не попавший в ленту.
-_Avoid_: драфт, автосохранение
+**Bookmark**:
+A private marker on a topic or post for coming back to it. Raises no notifications.
+_Avoid_: favourite, saved item, star
 
-**Присутствие**:
-Сколько человек читает тему прямо сейчас — числом, без имён. Обезличено намеренно:
-чтение на форуме приватно, а именной список конфликтовал бы с [[игнором]] и
-закрытыми категориями.
-_Avoid_: онлайн, кто в теме, активность
+**Mention**:
+A reference to a member inside the text of a post, which raises a notification for them.
+_Avoid_: tag (the word "tag" belongs to topics), at-mention
 
-### Модерация
+**Draft**:
+Unfinished text of a topic or post, visible only to its author and not present in the feed.
+_Avoid_: autosave, unsent
 
-**Жалоба**:
-Сигнал участника о нарушении в посте, теме или диалоге, попадающий в очередь разбора.
-_Avoid_: репорт, сигнал, абуза
+**Presence**:
+How many people are reading a topic right now — as a number, without names. Deliberately
+anonymous: reading on a forum is private, and a named list would conflict with [[ignore]] and
+with closed categories.
+_Avoid_: online list, who is here, activity
 
-**Разделение темы**:
-Действие модератора: часть постов уезжает в новую тему. Заменяет собой ветки,
-которых в теме нет намеренно.
-_Avoid_: сплит, вынести в отдельную тему
+### Moderation
 
-**Слияние тем**:
-Действие модератора: все посты одной темы вливаются в другую по времени. Та же
-механика, что у [[разделения темы]], с обратным знаком. Так же схлопывается [[дубликат]].
-_Avoid_: мердж, объединение
+**Report**:
+A member's signal about a violation in a post, topic or conversation, which lands in the
+queue for review.
+_Avoid_: flag, abuse report
 
-**Предупреждение**:
-Зафиксированное замечание участнику. Прав не ограничивает, но остаётся в его истории.
-_Avoid_: варн, замечание
+**Topic split**:
+A moderator action: part of the posts move into a new topic. It stands in for the branches a
+topic deliberately does not have.
+_Avoid_: fork, break out
 
-**Мут**:
-Временное лишение участника права писать при сохранении доступа на чтение.
-_Avoid_: рид-онли, немота
+**Topic merge**:
+A moderator action: every post of one topic flows into another in time order. The same
+mechanism as a [[topic split]] with the sign reversed. A [[duplicate]] collapses the same way.
+_Avoid_: combine, join
 
-**Бан**:
-Лишение участника доступа к форуму — на срок или бессрочно. Накладывает модератор
-или админ, в отличие от [[игнора]], который участник накладывает сам.
-_Avoid_: блокировка, забанить навсегда
+**Warning**:
+A recorded remark to a member. It restricts no rights, but stays in their history.
+_Avoid_: strike, caution
 
-**Аудит-запись**:
-Неизменяемая запись о совершённом действии модератора или админа: кто, что, когда, почему.
-_Avoid_: лог, история действий
+**Mute**:
+Temporarily taking away a member's right to write while their reading access remains.
+_Avoid_: read-only, silence
+
+**Ban**:
+Taking away a member's access to the forum, for a period or indefinitely. Placed by a
+moderator or an admin, unlike [[ignore]], which a member places themselves.
+_Avoid_: block, suspension
+
+**Audit entry**:
+An immutable record of an action taken by a moderator or an admin: who, what, when, why.
+_Avoid_: log, action history

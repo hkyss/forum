@@ -3,18 +3,15 @@
 import { CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { fileReportAction } from "@/app/actions/moderation";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
 import { Field, Textarea } from "@/components/ui/input";
-import {
-  REASON_LABEL,
-  REPORT_REASONS,
-  type ReportReason,
-  type ReportTargetType
-} from "@/lib/moderation/labels";
+import { REPORT_REASONS, type ReportReason, type ReportTargetType } from "@/lib/moderation/labels";
 import { cn } from "@/lib/utils";
+import { useServerError } from "@/components/server-error";
 
 export function ReportForm({
   targetType,
@@ -26,6 +23,9 @@ export function ReportForm({
   backHref: string;
 }) {
   const router = useRouter();
+  const t = useTranslations("report");
+  const serverError = useServerError();
+  const common = useTranslations("common");
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -37,13 +37,11 @@ export function ReportForm({
       <div className="space-y-4 text-center">
         <CheckCircle2 className="mx-auto size-10 text-success" />
         <div>
-          <p className="font-medium">Жалоба отправлена</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Модераторы разберутся и вы получите уведомление о решении.
-          </p>
+          <p className="font-medium">{t("sent")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("sentBody")}</p>
         </div>
         <Button asChild variant="outline">
-          <Link href={backHref}>Вернуться</Link>
+          <Link href={backHref}>{common("back")}</Link>
         </Button>
       </div>
     );
@@ -51,7 +49,7 @@ export function ReportForm({
 
   function submit() {
     if (!reason) {
-      setError("Выберите причину");
+      setError(t("pickReason"));
       return;
     }
 
@@ -66,7 +64,7 @@ export function ReportForm({
       });
 
       if (!result.ok) {
-        setError(result.error);
+        setError(serverError(result.error));
         return;
       }
 
@@ -80,7 +78,7 @@ export function ReportForm({
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Что не так?</legend>
+        <legend className="text-sm font-medium">{t("whatIsWrong")}</legend>
 
         <div className="space-y-1.5 pt-1">
           {REPORT_REASONS.map((value) => (
@@ -102,20 +100,16 @@ export function ReportForm({
                 }}
                 className="accent-[var(--primary)]"
               />
-              {REASON_LABEL[value]}
+              {t(`reasons.${value}`)}
             </label>
           ))}
         </div>
       </fieldset>
 
       <Field
-        label="Подробности"
+        label={t("details")}
         htmlFor="details"
-        hint={
-          reason === "other"
-            ? "Опишите, в чём дело — по причине «другое» без пояснения разобраться нельзя"
-            : "Необязательно, но помогает разобраться быстрее"
-        }
+        hint={reason === "other" ? t("detailsRequired") : t("detailsOptional")}
       >
         <Textarea
           id="details"
@@ -123,19 +117,19 @@ export function ReportForm({
           maxLength={1000}
           value={details}
           onChange={(event) => setDetails(event.target.value)}
-          placeholder="Что именно нарушено"
+          placeholder={t("detailsPlaceholder")}
         />
       </Field>
 
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={() => router.back()} disabled={pending}>
-          Отмена
+          {common("cancel")}
         </Button>
         <Button
           onClick={submit}
           disabled={pending || !reason || (reason === "other" && details.trim().length < 5)}
         >
-          {pending ? "Отправляем…" : "Отправить жалобу"}
+          {pending ? t("sending") : t("submit")}
         </Button>
       </div>
     </div>

@@ -1,7 +1,7 @@
 /**
- * Ограничения опроса — без серверных зависимостей: их знает и форма в браузере,
- * и проверка на сервере. Отдельный модуль нужен потому, что импорт значения из
- * lib/forum/polls утащил бы в браузерный бандл весь слой доступа к БД.
+ * Poll limits, with no server dependencies: both the form in the browser and the check on the
+ * server know them. A separate module is needed because importing a value from lib/forum/polls
+ * would drag the whole database layer into the browser bundle.
  */
 export const MAX_POLL_OPTIONS = 20;
 export const MIN_POLL_OPTIONS = 2;

@@ -6,4 +6,5 @@ export * from "./messaging";
 export * from "./moderation";
 export * from "./notifications";
 export * from "./reputation";
+export * from "./semantic";
 export * from "./system";

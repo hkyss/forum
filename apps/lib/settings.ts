@@ -4,26 +4,35 @@ import { db } from "./db";
 import { forumSetting } from "./db/schema";
 
 /**
- * Настройки форума. Значения живут в таблице forum_settings по одному ключу на
- * строку; схема и значения по умолчанию — здесь, а не в БД, чтобы новая настройка
- * появлялась вместе с кодом, который её читает, и не требовала миграции.
+ * Forum settings. The values live in the forum_settings table, one key per row; the schema
+ * and the defaults live here rather than in the database, so a new setting arrives together
+ * with the code that reads it and needs no migration.
  */
 export const settingsSchema = z.object({
-  forumName: z.string().min(1).default("Форум"),
-  forumDescription: z.string().default("Место для обсуждений"),
-  defaultLocale: z.enum(["ru", "en"]).default("ru"),
+  forumName: z.string().min(1).default("Forum"),
+  forumDescription: z.string().default("A place for discussions"),
+  defaultLocale: z.enum(["en", "ru"]).default("en"),
 
-  /** open — регистрация всем; invite — по коду; approval — с одобрением; closed — закрыта. */
+  /** open — anyone registers; invite — by code; approval — reviewed; closed — shut. */
   registrationMode: z.enum(["open", "invite", "approval", "closed"]).default("open"),
   requireEmailVerification: z.boolean().default(true),
-  /** Форум целиком не виден гостям. */
+  /** The whole forum is invisible to guests. */
   membersOnly: z.boolean().default(false),
 
-  /** Первый пост новичка уходит в очередь разбора вместо ленты. */
+  /**
+   * How many live invites a member holds at once. Zero means only moderators and the admin
+   * invite. The quota counts unspent codes rather than people who arrived: once someone comes
+   * in, a place frees up.
+   */
+  memberInviteQuota: z.number().int().min(0).default(3),
+  /** After how many days a code stops working. */
+  inviteExpiryDays: z.number().int().min(1).max(365).default(14),
+
+  /** A newcomer's first post goes to the review queue instead of the feed. */
   premoderateFirstPost: z.boolean().default(true),
-  /** Сколько принятых постов снимают новичка с премодерации. */
+  /** How many accepted posts lift a newcomer out of pre-moderation. */
   trustedAfterPosts: z.number().int().min(0).default(3),
-  /** Новичкам нельзя ставить ссылки — самый дешёвый барьер от спама. */
+  /** Newcomers may not post links — the cheapest barrier against spam. */
   blockLinksForNewMembers: z.boolean().default(true),
 
   postsPerHour: z.number().int().min(1).default(20),
@@ -35,7 +44,7 @@ export const settingsSchema = z.object({
   maxTopicTitleLength: z.number().int().min(10).default(180),
   maxTagsPerTopic: z.number().int().min(0).default(5),
 
-  /** Сколько минут после публикации пост можно править без пометки «изменено». */
+  /** For how many minutes after publishing a post can be edited without an "edited" mark. */
   silentEditWindowMinutes: z.number().int().min(0).default(5),
 
   maxUploadBytes: z
@@ -62,7 +71,7 @@ export const DEFAULT_SETTINGS: Settings = settingsSchema.parse({});
 type Cache = { value: Settings; readAt: number };
 const globalForSettings = globalThis as unknown as { __forumSettings?: Cache };
 
-/** Настройки читаются часто и меняются редко, поэтому держатся в памяти минуту. */
+/** Settings are read often and change rarely, so they are held in memory for a minute. */
 const CACHE_TTL_MS = 60_000;
 
 export async function getSettings(): Promise<Settings> {
@@ -80,7 +89,7 @@ export async function getSettings(): Promise<Settings> {
   const parsed = settingsSchema.safeParse(stored);
   const value = parsed.success ? parsed.data : DEFAULT_SETTINGS;
   if (!parsed.success) {
-    console.error("[settings] в БД лежат некорректные значения, взяты умолчания", parsed.error);
+    console.error("[settings] invalid values in the database, defaults used", parsed.error);
   }
 
   globalForSettings.__forumSettings = { value, readAt: Date.now() };
@@ -113,7 +122,7 @@ export function invalidateSettings(): void {
   globalForSettings.__forumSettings = undefined;
 }
 
-/** Сбрасывает одну настройку к значению по умолчанию. */
+/** Resets one setting to its default. */
 export async function resetSetting(key: SettingKey): Promise<void> {
   await db.delete(forumSetting).where(eq(forumSetting.key, key));
   invalidateSettings();

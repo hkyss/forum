@@ -2,12 +2,14 @@
 
 import { Loader2, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 
 export function AvatarUpload({ name, image }: { name: string; image: string | null }) {
+  const t = useTranslations("settings");
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [current, setCurrent] = useState(image);
@@ -25,15 +27,15 @@ export function AvatarUpload({ name, image }: { name: string; image: string | nu
       const data = (await response.json()) as { url?: string; error?: string };
 
       if (!response.ok || !data.url) {
-        toast.error(data.error ?? "Не удалось загрузить аватар");
+        toast.error(data.error ?? t("avatarFailed"));
         return;
       }
 
       setCurrent(data.url);
-      toast.success("Аватар обновлён");
+      toast.success(t("avatarUpdated"));
       router.refresh();
     } catch {
-      toast.error("Не удалось загрузить аватар");
+      toast.error(t("avatarFailed"));
     } finally {
       setPending(false);
     }
@@ -52,12 +54,10 @@ export function AvatarUpload({ name, image }: { name: string; image: string | nu
           onClick={() => inputRef.current?.click()}
         >
           {pending ? <Loader2 className="animate-spin" /> : <Upload />}
-          {pending ? "Загружаем…" : "Загрузить аватар"}
+          {pending ? t("uploading") : t("uploadAvatar")}
         </Button>
 
-        <p className="text-xs text-muted-foreground">
-          Картинка обрезается до квадрата. Данные съёмки из файла не сохраняются.
-        </p>
+        <p className="text-xs text-muted-foreground">{t("avatarHint")}</p>
       </div>
 
       <input

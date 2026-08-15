@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 31_536_000_000],
@@ -12,11 +12,11 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["minute", 60_000]
 ];
 
-function relative(date: Date, locale: string): string {
+function relative(date: Date, locale: string, justNow: string): string {
   const diff = date.getTime() - Date.now();
   const abs = Math.abs(diff);
 
-  if (abs < 45_000) return locale === "ru" ? "только что" : "just now";
+  if (abs < 45_000) return justNow;
 
   const formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   for (const [unit, ms] of UNITS) {
@@ -26,26 +26,28 @@ function relative(date: Date, locale: string): string {
 }
 
 /**
- * Относительное время считается только в браузере: на сервере «5 минут назад»
- * закэшируется и застынет. До гидратации показывается абсолютная дата, поэтому
- * без JavaScript страница всё равно осмысленна.
+ * Relative time is computed in the browser only: on the server "5 minutes ago" would be
+ * cached and freeze. Until hydration an absolute date is shown, so the page still makes
+ * sense without JavaScript.
  */
 export function TimeAgo({ date, className }: { date: Date | string; className?: string }) {
   const locale = useLocale();
+  const t = useTranslations("common");
+  const justNow = t("justNow");
   const value = typeof date === "string" ? new Date(date) : date;
   const absolute = value.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
   const [label, setLabel] = useState(absolute);
 
   useEffect(() => {
-    const update = () => setLabel(relative(value, locale));
+    const update = () => setLabel(relative(value, locale, justNow));
     update();
     const timer = setInterval(update, 60_000);
     return () => clearInterval(timer);
-  }, [value, locale]);
+  }, [value, locale, justNow]);
 
   return (
-    // Содержимое намеренно расходится между сервером и браузером: сервер не
-    // знает ни часового пояса читателя, ни момента, когда тот откроет страницу.
+    // The content deliberately differs between server and browser: the server knows neither
+    // the reader's time zone nor the moment they will open the page.
     <time
       dateTime={value.toISOString()}
       title={absolute}

@@ -1,16 +1,35 @@
 import { z } from "zod";
+import { DEFAULT_EMBEDDING_MODEL } from "./embeddings/config";
 
 /**
- * Единственное место, где читается process.env. Всё остальное приложение берёт
- * значения отсюда — и падает на старте, а не в момент первого письма.
+ * The only place that reads process.env. Everything else takes its values from here, so a
+ * misconfigured forum fails at boot rather than when the first mail goes out.
  */
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 
-  DATABASE_URL: z.string().min(1, "DATABASE_URL обязателен"),
+  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+
+  /**
+   * Which Postgres dictionary stems forum text. Chosen at install time and applied by
+   * `npm run db:migrate` — see ADR 0007, it cannot be a runtime setting.
+   */
+  FORUM_SEARCH_LANGUAGE: z.string().min(1).default("english"),
+
+  /**
+   * Where the semantic layer gets its vectors (ADR 0005). `local` runs a small multilingual
+   * model in-process and needs no key; `remote` calls an OpenAI-compatible endpoint; `off`
+   * turns similar topics, duplicate warnings and tag suggestions off entirely.
+   */
+  EMBEDDINGS_DRIVER: z.enum(["local", "remote", "off"]).default("local"),
+  EMBEDDINGS_MODEL: z.string().min(1).default(DEFAULT_EMBEDDING_MODEL),
+  EMBEDDINGS_ENDPOINT: z.string().optional(),
+  EMBEDDINGS_API_KEY: z.string().optional(),
+  /** Where model weights are kept. Under storage/ so a volume already covers them. */
+  EMBEDDINGS_CACHE_DIR: z.string().default("./storage/models"),
 
   APP_URL: z.string().url().default("http://localhost:3000"),
-  BETTER_AUTH_SECRET: z.string().min(16, "BETTER_AUTH_SECRET должен быть не короче 16 символов"),
+  BETTER_AUTH_SECRET: z.string().min(16, "BETTER_AUTH_SECRET must be at least 16 characters"),
   BETTER_AUTH_URL: z.string().url().optional(),
 
   MAIL_HOST: z.string().default("localhost"),
@@ -22,7 +41,7 @@ const schema = z.object({
     .optional()
     .transform((v) => v === "true"),
   MAIL_FROM_ADDRESS: z.string().default("forum@example.com"),
-  MAIL_FROM_NAME: z.string().default("Форум"),
+  MAIL_FROM_NAME: z.string().default("Forum"),
 
   STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
   STORAGE_LOCAL_PATH: z.string().default("./storage/uploads"),
@@ -50,7 +69,7 @@ function load(): Env {
     const details = parsed.error.issues
       .map((issue) => `  ${issue.path.join(".")}: ${issue.message}`)
       .join("\n");
-    throw new Error(`Некорректное окружение:\n${details}`);
+    throw new Error(`Invalid environment:\n${details}`);
   }
   return parsed.data;
 }
@@ -62,7 +81,7 @@ export function env(): Env {
   return cached;
 }
 
-/** Публичный адрес форума без завершающего слэша. */
+/** The forum's public address without a trailing slash. */
 export function appUrl(): string {
   return env().APP_URL.replace(/\/$/, "");
 }
@@ -71,7 +90,7 @@ export function isProduction(): boolean {
   return env().NODE_ENV === "production";
 }
 
-/** Push-канал существует только если админ сгенерировал ключи VAPID. */
+/** The push channel exists only once an admin has generated VAPID keys. */
 export function pushEnabled(): boolean {
   const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY } = env();
   return Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);

@@ -14,11 +14,12 @@ import { sendLetter } from "../mail";
 import { renderMarkdown, toPlainText } from "../markdown";
 import { notifyOne } from "../notifications/dispatch";
 import { canWriteAtAll, type Viewer } from "../permissions";
+import { err } from "../errors";
 
 /**
- * Личное общение. Правило, которое здесь важнее всех: игнор односторонний и
- * действует на отправителя — заигнорировавшего нельзя ни позвать в новый диалог,
- * ни достать сообщением в старом.
+ * Private exchange. The rule that matters most here: an ignore is one-sided and acts on the
+ * sender — someone who ignored you can be neither pulled into a new conversation nor reached
+ * with a message in an old one.
  */
 
 const MAX_PARTICIPANTS = 10;
@@ -28,22 +29,22 @@ export async function startConversation(
   input: { usernames: string[]; subject: string; body: string }
 ): Promise<WriteResult<{ conversationId: string }>> {
   const me = viewer.user;
-  if (!me) return { ok: false, error: "Требуется вход" };
+  if (!me) return { ok: false, error: err("signInRequired") };
   if (!canWriteAtAll(viewer)) {
-    return { ok: false, error: "Личные сообщения доступны с подтверждённой почтой" };
+    return { ok: false, error: err("messagesNeedVerifiedEmail") };
   }
 
   const subject = input.subject.trim();
-  if (subject.length < 2) return { ok: false, error: "Укажите тему разговора" };
-  if (input.body.trim().length < 1) return { ok: false, error: "Сообщение пустое" };
+  if (subject.length < 2) return { ok: false, error: err("subjectMissing") };
+  if (input.body.trim().length < 1) return { ok: false, error: err("messageEmpty") };
 
   const wanted = [
     ...new Set(input.usernames.map((name) => name.trim().replace(/^@/, "").toLowerCase()))
   ].filter(Boolean);
 
-  if (wanted.length === 0) return { ok: false, error: "Укажите собеседника" };
+  if (wanted.length === 0) return { ok: false, error: err("recipientMissing") };
   if (wanted.length > MAX_PARTICIPANTS) {
-    return { ok: false, error: `Не больше ${MAX_PARTICIPANTS} собеседников` };
+    return { ok: false, error: err("tooManyParticipants", { max: MAX_PARTICIPANTS }) };
   }
 
   const recipients = await db
@@ -54,14 +55,14 @@ export async function startConversation(
   if (recipients.length !== wanted.length) {
     const found = new Set(recipients.map((row) => row.username.toLowerCase()));
     const missing = wanted.filter((name) => !found.has(name));
-    return { ok: false, error: `Нет таких участников: ${missing.join(", ")}` };
+    return { ok: false, error: err("membersNotFound", { names: missing.join(", ") }) };
   }
 
   const targets = recipients.filter((row) => row.id !== me.id);
-  if (targets.length === 0) return { ok: false, error: "Нельзя написать самому себе" };
+  if (targets.length === 0) return { ok: false, error: err("noMessageToSelf") };
 
-  // Игнор проверяется до создания диалога: иначе получится переписка, в которой
-  // отправитель говорит в пустоту и не знает об этом.
+  // The ignore is checked before the conversation is created: otherwise it becomes an
+  // exchange where the sender talks into the void without knowing it.
   const blocking = await db
     .select({ userId: ignoredUser.userId })
     .from(ignoredUser)
@@ -76,12 +77,12 @@ export async function startConversation(
     );
 
   if (blocking.length > 0) {
-    return { ok: false, error: "Этот участник не принимает от вас сообщения" };
+    return { ok: false, error: err("recipientIgnoresYou") };
   }
 
   const withinRate = await consumeRate(`pm:${me.id}`, 30, 3600);
   if (!withinRate) {
-    return { ok: false, error: "Слишком много сообщений за час. Сделайте паузу." };
+    return { ok: false, error: err("tooManyMessages") };
   }
 
   const rendered = await renderMarkdown(input.body);
@@ -125,11 +126,11 @@ export async function sendMessage(
   input: { conversationId: string; body: string }
 ): Promise<WriteResult<{ messageId: string }>> {
   const me = viewer.user;
-  if (!me) return { ok: false, error: "Требуется вход" };
+  if (!me) return { ok: false, error: err("signInRequired") };
   if (!canWriteAtAll(viewer)) {
-    return { ok: false, error: "Личные сообщения доступны с подтверждённой почтой" };
+    return { ok: false, error: err("messagesNeedVerifiedEmail") };
   }
-  if (input.body.trim().length < 1) return { ok: false, error: "Сообщение пустое" };
+  if (input.body.trim().length < 1) return { ok: false, error: err("messageEmpty") };
 
   const [membership] = await db
     .select({ leftAt: conversationParticipant.leftAt })
@@ -142,12 +143,12 @@ export async function sendMessage(
     )
     .limit(1);
 
-  if (!membership) return { ok: false, error: "Диалог не найден" };
-  if (membership.leftAt) return { ok: false, error: "Вы вышли из этого диалога" };
+  if (!membership) return { ok: false, error: err("conversationNotFound") };
+  if (membership.leftAt) return { ok: false, error: err("leftConversation") };
 
   const withinRate = await consumeRate(`pm:${me.id}`, 30, 3600);
   if (!withinRate) {
-    return { ok: false, error: "Слишком много сообщений за час. Сделайте паузу." };
+    return { ok: false, error: err("tooManyMessages") };
   }
 
   const others = await db
@@ -181,7 +182,7 @@ export async function sendMessage(
   const reachable = others.filter((row) => !blocked.has(row.id));
 
   if (others.length > 0 && reachable.length === 0) {
-    return { ok: false, error: "Этот участник не принимает от вас сообщения" };
+    return { ok: false, error: err("recipientIgnoresYou") };
   }
 
   const rendered = await renderMarkdown(input.body);
@@ -212,7 +213,7 @@ export async function sendMessage(
       })
       .where(eq(conversation.id, input.conversationId));
 
-    // Отправитель по определению прочитал то, что сам написал.
+    // The sender has by definition read what they wrote themselves.
     await tx
       .update(conversationParticipant)
       .set({ lastReadAt: now })
@@ -223,7 +224,7 @@ export async function sendMessage(
         )
       );
 
-    // Ответ возвращает диалог из архива всем, кто его туда убрал.
+    // A reply brings the conversation back from the archive for everyone who filed it there.
     await tx
       .update(conversationParticipant)
       .set({ isArchived: false })
@@ -236,14 +237,14 @@ export async function sendMessage(
     me,
     reachable,
     input.conversationId,
-    subjectRow?.subject ?? "Личное сообщение",
+    subjectRow?.subject ?? "Private message",
     input.body
   );
 
   return { ok: true, value: { messageId } };
 }
 
-/** Уведомление и письмо каждому, до кого сообщение дошло. */
+/** A notification and a letter for everyone the message reached. */
 async function announce(
   sender: { id: string; name: string; username: string },
   targets: { id: string; email: string; name: string }[],
@@ -270,9 +271,9 @@ async function announce(
 
     await sendLetter({
       to: target.email,
-      subject: `Личное сообщение: ${subject}`,
-      body: `${sender.name} написал вам:\n\n${excerpt}`,
-      action: { label: "Открыть переписку", url }
+      subject: `Private message: ${subject}`,
+      body: `${sender.name} wrote to you:\n\n${excerpt}`,
+      action: { label: "Open the conversation", url }
     });
   }
 }
@@ -295,7 +296,7 @@ export async function leaveConversation(
   viewer: Viewer,
   conversationId: string
 ): Promise<WriteResult<null>> {
-  if (!viewer.user) return { ok: false, error: "Требуется вход" };
+  if (!viewer.user) return { ok: false, error: err("signInRequired") };
 
   await db
     .update(conversationParticipant)
@@ -310,13 +311,13 @@ export async function leaveConversation(
   return { ok: true, value: null };
 }
 
-/** Игнор: решение самого участника, не действие модератора. */
+/** An ignore: the member's own decision, not a moderator action. */
 export async function toggleIgnore(
   viewer: Viewer,
   username: string
 ): Promise<WriteResult<{ ignored: boolean }>> {
   const me = viewer.user;
-  if (!me) return { ok: false, error: "Требуется вход" };
+  if (!me) return { ok: false, error: err("signInRequired") };
 
   const [target] = await db
     .select({ id: user.id, role: user.role })
@@ -324,10 +325,10 @@ export async function toggleIgnore(
     .where(eq(sql`lower(${user.username})`, username.toLowerCase()))
     .limit(1);
 
-  if (!target) return { ok: false, error: "Участник не найден" };
-  if (target.id === me.id) return { ok: false, error: "Себя игнорировать незачем" };
+  if (!target) return { ok: false, error: err("memberNotFound") };
+  if (target.id === me.id) return { ok: false, error: err("noIgnoreSelf") };
   if (target.role === "admin" || target.role === "moderator") {
-    return { ok: false, error: "Модераторов и админов игнорировать нельзя" };
+    return { ok: false, error: err("noIgnoreStaff") };
   }
 
   const [existing] = await db

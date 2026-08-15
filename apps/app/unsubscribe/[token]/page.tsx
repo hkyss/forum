@@ -1,21 +1,24 @@
 import { BellOff, CheckCircle2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { Alert, Card } from "@/components/ui/card";
 import { unsubscribeByToken } from "@/lib/notifications/digest";
 
-export const metadata: Metadata = { title: "Отписка", robots: { index: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("unsubscribe");
+  return { title: t("title"), robots: { index: false } };
+}
 
 type Props = { params: Promise<{ token: string }> };
 
 /**
- * Ссылка из письма. Отписка срабатывает при открытии страницы, без входа и без
- * подтверждения: человек уже нажал «отписаться» в почте, и требовать от него
- * пароля ради этого — издевательство. Токен постоянный, поэтому старые письма
- * продолжают работать.
+ * A link from an email. Unsubscribing happens on opening the page, with no sign-in and no
+ * confirmation: the person already pressed "unsubscribe" in their mail client, and demanding
+ * a password for that is an insult. The token is permanent, so old letters keep working.
  */
 export default async function UnsubscribePage({ params }: Props) {
-  const { token } = await params;
+  const [{ token }, t] = await Promise.all([params, getTranslations("unsubscribe")]);
   const result = await unsubscribeByToken(token);
 
   return (
@@ -24,24 +27,22 @@ export default async function UnsubscribePage({ params }: Props) {
         {result.ok ? (
           <>
             <CheckCircle2 className="mx-auto size-10 text-success" />
-            <h1 className="mt-3 text-lg font-semibold">Письма отключены</h1>
+            <h1 className="mt-3 font-serif text-xl font-semibold">{t("done")}</h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              На {result.email} больше не придут уведомления и сводки. Уведомления в самом форуме
-              продолжат приходить.
+              {t("doneBody", { email: result.email ?? "" })}
             </p>
             <p className="mt-4 text-sm">
               <Link href="/settings" className="text-primary hover:underline">
-                Вернуть письма в настройках
+                {t("restore")}
               </Link>
             </p>
           </>
         ) : (
           <>
             <BellOff className="mx-auto size-10 text-muted-foreground" />
-            <h1 className="mt-3 text-lg font-semibold">Ссылка не подошла</h1>
+            <h1 className="mt-3 font-serif text-xl font-semibold">{t("badLink")}</h1>
             <Alert tone="warning" className="mt-4 text-left">
-              Возможно, она устарела или учётной записи больше нет. Настроить письма можно в
-              профиле.
+              {t("badLinkBody")}
             </Alert>
           </>
         )}

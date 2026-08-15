@@ -4,25 +4,25 @@ import { badge, user, userBadge } from "../db/schema";
 import { notifyOne } from "../notifications/dispatch";
 import type { Viewer } from "../permissions";
 import type { WriteResult } from "../forum/write";
+import { err } from "../errors";
 
 /**
- * Бейджи выдаются по одному правилу вида «метрика достигла порога». Правило
- * лежит в самой строке бейджа, поэтому новый бейдж заводится данными, а не
- * кодом — но список метрик закрыт: считать произвольное выражение из БД значит
- * пустить в приложение чужой код.
+ * Badges are awarded by one rule of the form "a metric reached a threshold". The rule lives
+ * in the badge's own row, so a new badge is created with data rather than with code — but the
+ * list of metrics is closed: evaluating an arbitrary expression out of the database would mean
+ * letting somebody else's code into the application.
  */
-export const METRICS = {
-  posts: "Опубликованных сообщений",
-  topics: "Созданных тем",
-  solutions: "Ответов, отмеченных решением",
-  reputation: "Репутация",
-  days: "Дней на форуме"
-} as const;
+/**
+ * What an automatic badge can count. Names only — the wording lives in the message
+ * catalogue under `badges.metrics`, because this module is also used by the worker, which
+ * has no locale to render in.
+ */
+export const METRICS = ["posts", "topics", "solutions", "reputation", "days"] as const;
 
-export type Metric = keyof typeof METRICS;
+export type Metric = (typeof METRICS)[number];
 
 export function isMetric(value: string): value is Metric {
-  return value in METRICS;
+  return (METRICS as readonly string[]).includes(value);
 }
 
 type Snapshot = Record<Metric, number>;
@@ -53,9 +53,8 @@ async function snapshotFor(userId: string): Promise<Snapshot | null> {
 }
 
 /**
- * Пересчёт бейджей одного участника. Идемпотентен: первичный ключ по паре
- * участник-бейдж не даст выдать одно и то же дважды, поэтому задачу можно
- * ставить хоть после каждого сообщения.
+ * Recomputing one member's badges. Idempotent: the primary key on the member-badge pair will
+ * not let the same one be awarded twice, so the job can be queued after every single post.
  */
 export async function evaluateBadges(userId: string): Promise<string[]> {
   const snapshot = await snapshotFor(userId);
@@ -100,8 +99,8 @@ export async function evaluateBadges(userId: string): Promise<string[]> {
       .onConflictDoNothing()
       .returning({ badgeId: userBadge.badgeId });
 
-    // Уведомление и счётчик двигаются только при настоящей выдаче: параллельный
-    // пересчёт того же участника не должен поздравлять его дважды.
+    // The notification and the counter move only on a real award: a concurrent recompute of
+    // the same member must not congratulate them twice.
     if (inserted.length === 0) continue;
 
     await db
@@ -130,7 +129,7 @@ export type BadgeSummary = {
   kind: "automatic" | "manual";
   rule: { metric: string; threshold: number } | null;
   awardedCount: number;
-  /** Есть ли он у смотрящего. */
+  /** Whether the viewer has it. */
   owned: boolean;
 };
 
@@ -159,7 +158,7 @@ export async function listBadges(viewer: Viewer): Promise<BadgeSummary[]> {
   }));
 }
 
-/** Кому выдан конкретный бейдж. */
+/** Who a particular badge was awarded to. */
 export async function badgeHolders(slug: string, limit = 100) {
   return db
     .select({
@@ -177,8 +176,8 @@ export async function badgeHolders(slug: string, limit = 100) {
 }
 
 /**
- * Ручная выдача. Существует потому, что не всякая заслуга выражается метрикой —
- * «помог с переездом форума» правилом не опишешь.
+ * Awarding by hand. It exists because not every merit is expressible as a metric — "helped
+ * move the forum" cannot be written as a rule.
  */
 export async function awardBadgeManually(
   viewer: Viewer,
@@ -186,7 +185,7 @@ export async function awardBadgeManually(
 ): Promise<WriteResult<{ awarded: boolean }>> {
   const actor = viewer.user;
   if (!actor || viewer.role !== "admin") {
-    return { ok: false, error: "Бейджи вручную выдаёт администратор" };
+    return { ok: false, error: err("badgesAwardedByAdmin") };
   }
 
   const [target] = await db
@@ -195,7 +194,7 @@ export async function awardBadgeManually(
     .where(eq(sql`lower(${user.username})`, input.username.trim().replace(/^@/, "").toLowerCase()))
     .limit(1);
 
-  if (!target) return { ok: false, error: "Участник не найден" };
+  if (!target) return { ok: false, error: err("memberNotFound") };
 
   const [item] = await db
     .select({ id: badge.id, name: badge.name, slug: badge.slug })
@@ -203,7 +202,7 @@ export async function awardBadgeManually(
     .where(eq(badge.slug, input.badgeSlug))
     .limit(1);
 
-  if (!item) return { ok: false, error: "Бейдж не найден" };
+  if (!item) return { ok: false, error: err("badgeNotFound") };
 
   const inserted = await db
     .insert(userBadge)
@@ -212,7 +211,7 @@ export async function awardBadgeManually(
     .returning({ badgeId: userBadge.badgeId });
 
   if (inserted.length === 0) {
-    return { ok: false, error: "У участника уже есть этот бейдж" };
+    return { ok: false, error: err("badgeAlreadyHeld") };
   }
 
   await db
@@ -235,7 +234,7 @@ export async function revokeBadge(
   input: { username: string; badgeSlug: string }
 ): Promise<WriteResult<null>> {
   if (!viewer.user || viewer.role !== "admin") {
-    return { ok: false, error: "Бейджи снимает администратор" };
+    return { ok: false, error: err("badgesRemovedByAdmin") };
   }
 
   const [target] = await db
@@ -250,7 +249,7 @@ export async function revokeBadge(
     .where(eq(badge.slug, input.badgeSlug))
     .limit(1);
 
-  if (!target || !item) return { ok: false, error: "Участник или бейдж не найден" };
+  if (!target || !item) return { ok: false, error: err("memberOrBadgeNotFound") };
 
   const removed = await db
     .delete(userBadge)
@@ -268,9 +267,9 @@ export async function revokeBadge(
 }
 
 /**
- * Кого пересчитать в ежедневном обходе. Только тех, у кого метрики могли
- * измениться, плюс всех — раз в сутки это дёшево, но список ограничен, чтобы
- * обход не превратился в полный проход по всей базе.
+ * Who to recompute on the daily pass. Only those whose metrics could have changed — once a
+ * day that is cheap, but the list is bounded so the pass does not turn into a full scan of the
+ * whole database.
  */
 export async function usersDueForBadgeSweep(limit = 500): Promise<string[]> {
   const rows = await db
@@ -279,8 +278,8 @@ export async function usersDueForBadgeSweep(limit = 500): Promise<string[]> {
     .where(
       and(
         sql`${user.deletedAt} is null`,
-        // Метрика «дней на форуме» растёт сама, поэтому в обход попадают все,
-        // кто хоть раз что-то написал.
+        // The "days on the forum" metric grows by itself, so the pass covers everyone who
+        // has ever written anything.
         sql`${user.postsCount} > 0 or ${user.reputation} > 0`
       )
     )
@@ -290,7 +289,7 @@ export async function usersDueForBadgeSweep(limit = 500): Promise<string[]> {
   return rows.map((row) => row.id);
 }
 
-/** Бейджи участника — для профиля. */
+/** A member's badges — for their profile. */
 export async function badgesOf(userIds: string[]) {
   if (userIds.length === 0) return new Map<string, { slug: string; name: string }[]>();
 

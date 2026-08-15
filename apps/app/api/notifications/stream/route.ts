@@ -5,13 +5,13 @@ import { getViewer } from "@/lib/permissions";
 export const dynamic = "force-dynamic";
 
 /**
- * Поток уведомлений для колокольчика. SSE, а не WebSocket: направление одно,
- * переподключение браузер делает сам, и любой обратный прокси это переживает.
+ * The notification stream for the bell. SSE rather than a WebSocket: there is one direction,
+ * the browser reconnects by itself, and any reverse proxy survives it.
  */
 export async function GET(request: Request) {
   const viewer = await getViewer();
   if (!viewer.user) {
-    return new Response("Требуется вход", { status: 401 });
+    return new Response("Sign-in required", { status: 401 });
   }
 
   const userId = viewer.user.id;
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
         try {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
         } catch {
-          // Соединение уже закрыто читателем.
+          // The connection was already closed by the reader.
         }
       };
 
@@ -35,8 +35,7 @@ export async function GET(request: Request) {
         }
       });
 
-      // Комментарий каждые 25 секунд не даёт прокси закрыть простаивающее
-      // соединение по таймауту.
+      // A comment every 25 seconds stops a proxy timing an idle connection out.
       const heartbeat = setInterval(() => {
         try {
           controller.enqueue(encoder.encode(": ping\n\n"));
@@ -51,7 +50,7 @@ export async function GET(request: Request) {
         try {
           controller.close();
         } catch {
-          // Уже закрыт.
+          // Already closed.
         }
       });
     }
@@ -62,7 +61,7 @@ export async function GET(request: Request) {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
-      // nginx буферизует ответы по умолчанию, и без этого поток не доедет.
+      // nginx buffers responses by default, and without this the stream never arrives.
       "X-Accel-Buffering": "no"
     }
   });

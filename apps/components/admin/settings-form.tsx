@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { updateSettingsAction } from "@/app/actions/admin";
@@ -7,15 +8,16 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/card";
 import { Field, Input, Select, Switch } from "@/components/ui/input";
 import type { Settings } from "@/lib/settings";
+import { useServerError } from "@/components/server-error";
 
-const REGISTRATION_LABEL: Record<Settings["registrationMode"], string> = {
-  open: "Открытая — регистрируется кто угодно",
-  invite: "По приглашениям — нужен код",
-  approval: "С одобрением — заявку смотрит админ",
-  closed: "Закрыта — новых участников нет"
-};
+/** Registration modes, in the order an admin meets them. Wording is in the catalogue. */
+const REGISTRATION_MODES: Settings["registrationMode"][] = ["open", "invite", "approval", "closed"];
 
 export function AdminSettingsForm({ settings }: { settings: Settings }) {
+  const t = useTranslations("adminSettings");
+  const serverError = useServerError();
+  const common = useTranslations("common");
+  const inviteSettings = useTranslations("invites.settings");
   const [draft, setDraft] = useState(settings);
   const [pending, startTransition] = useTransition();
 
@@ -26,13 +28,13 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
   function save() {
     startTransition(async () => {
       const result = await updateSettingsAction(draft);
-      toast[result.ok ? "success" : "error"](result.ok ? "Настройки сохранены" : result.error);
+      toast[result.ok ? "success" : "error"](result.ok ? t("saved") : serverError(result.error));
     });
   }
 
   return (
     <div className="space-y-5">
-      <Field label="Название форума" htmlFor="forumName">
+      <Field label={t("forumName")} htmlFor="forumName">
         <Input
           id="forumName"
           value={draft.forumName}
@@ -40,7 +42,7 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
         />
       </Field>
 
-      <Field label="Описание" htmlFor="forumDescription">
+      <Field label={t("description")} htmlFor="forumDescription">
         <Input
           id="forumDescription"
           value={draft.forumDescription}
@@ -48,7 +50,7 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
         />
       </Field>
 
-      <Field label="Язык по умолчанию" htmlFor="defaultLocale">
+      <Field label={t("defaultLocale")} htmlFor="defaultLocale">
         <Select
           id="defaultLocale"
           value={draft.defaultLocale}
@@ -63,7 +65,7 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
 
       <Separator />
 
-      <Field label="Режим регистрации" htmlFor="registrationMode">
+      <Field label={t("registrationMode")} htmlFor="registrationMode">
         <Select
           id="registrationMode"
           value={draft.registrationMode}
@@ -71,49 +73,76 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
             set("registrationMode", event.target.value as Settings["registrationMode"])
           }
         >
-          {Object.entries(REGISTRATION_LABEL).map(([value, label]) => (
+          {REGISTRATION_MODES.map((value) => (
             <option key={value} value={value}>
-              {label}
+              {t(`modes.${value}`)}
             </option>
           ))}
         </Select>
       </Field>
 
       <Toggle
-        label="Форум виден только участникам"
-        hint="Гости не увидят ни категорий, ни тем — только страницу входа."
+        label={t("membersOnly")}
+        hint={t("membersOnlyHint")}
         checked={draft.membersOnly}
         onChange={(value) => set("membersOnly", value)}
       />
 
       <Toggle
-        label="Требовать подтверждение почты"
-        hint="Без подтверждения участник может читать, но не писать."
+        label={t("requireVerified")}
+        hint={t("requireVerifiedHint")}
         checked={draft.requireEmailVerification}
         onChange={(value) => set("requireEmailVerification", value)}
       />
 
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          label={inviteSettings("quota")}
+          htmlFor="memberInviteQuota"
+          hint={inviteSettings("quotaHint")}
+        >
+          <Input
+            id="memberInviteQuota"
+            type="number"
+            min={0}
+            value={draft.memberInviteQuota}
+            onChange={(event) => set("memberInviteQuota", Number(event.target.value))}
+          />
+        </Field>
+
+        <Field
+          label={inviteSettings("expiry")}
+          htmlFor="inviteExpiryDays"
+          hint={inviteSettings("expiryHint")}
+        >
+          <Input
+            id="inviteExpiryDays"
+            type="number"
+            min={1}
+            max={365}
+            value={draft.inviteExpiryDays}
+            onChange={(event) => set("inviteExpiryDays", Number(event.target.value))}
+          />
+        </Field>
+      </div>
+
       <Separator />
 
       <Toggle
-        label="Премодерация первого сообщения"
-        hint="Первые сообщения новичка попадают в очередь разбора, а не в ленту."
+        label={t("premoderation")}
+        hint={t("premoderationHint")}
         checked={draft.premoderateFirstPost}
         onChange={(value) => set("premoderateFirstPost", value)}
       />
 
       <Toggle
-        label="Запретить ссылки новичкам"
-        hint="Самый дешёвый барьер против спам-ботов."
+        label={t("noLinksForNew")}
+        hint={t("noLinksForNewHint")}
         checked={draft.blockLinksForNewMembers}
         onChange={(value) => set("blockLinksForNewMembers", value)}
       />
 
-      <Field
-        label="Сообщений от одного участника в час"
-        htmlFor="postsPerHour"
-        hint="Превышение блокирует публикацию до конца часа."
-      >
+      <Field label={t("postsPerHour")} htmlFor="postsPerHour" hint={t("postsPerHourHint")}>
         <Input
           id="postsPerHour"
           type="number"
@@ -123,7 +152,7 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
         />
       </Field>
 
-      <Field label="Постов до снятия с премодерации" htmlFor="trustedAfterPosts">
+      <Field label={t("trustedAfterPosts")} htmlFor="trustedAfterPosts">
         <Input
           id="trustedAfterPosts"
           type="number"
@@ -136,7 +165,7 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
       <Separator />
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Очков за реакцию" htmlFor="reputationPerReaction">
+        <Field label={t("repPerReaction")} htmlFor="reputationPerReaction">
           <Input
             id="reputationPerReaction"
             type="number"
@@ -144,7 +173,7 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
             onChange={(event) => set("reputationPerReaction", Number(event.target.value))}
           />
         </Field>
-        <Field label="За решение" htmlFor="reputationPerSolution">
+        <Field label={t("repPerSolution")} htmlFor="reputationPerSolution">
           <Input
             id="reputationPerSolution"
             type="number"
@@ -152,7 +181,7 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
             onChange={(event) => set("reputationPerSolution", Number(event.target.value))}
           />
         </Field>
-        <Field label="За тему" htmlFor="reputationPerTopic">
+        <Field label={t("repPerTopic")} htmlFor="reputationPerTopic">
           <Input
             id="reputationPerTopic"
             type="number"
@@ -164,7 +193,7 @@ export function AdminSettingsForm({ settings }: { settings: Settings }) {
 
       <div className="flex justify-end">
         <Button onClick={save} disabled={pending}>
-          {pending ? "Сохраняем…" : "Сохранить"}
+          {pending ? t("saving") : common("save")}
         </Button>
       </div>
     </div>

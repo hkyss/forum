@@ -1,34 +1,33 @@
 import { desc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
+import { PageHeading } from "@/components/forum/page-heading";
 import { TimeAgo } from "@/components/forum/time-ago";
 import { Avatar } from "@/components/ui/avatar";
-import { Badge, Card, EmptyState } from "@/components/ui/card";
+import { Badge, EmptyState } from "@/components/ui/card";
 import { db } from "@/lib/db";
 import { user } from "@/lib/db/schema";
 import { getViewer } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
 
-export const metadata: Metadata = { title: "Участники" };
-
-const ROLE_LABEL: Partial<Record<string, string>> = {
-  admin: "Админ",
-  moderator: "Модератор"
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("nav");
+  return { title: t("members") };
+}
 
 export default async function MembersPage() {
-  const [viewer, settings] = await Promise.all([getViewer(), getSettings()]);
+  const [viewer, settings, t, nav, roles] = await Promise.all([
+    getViewer(),
+    getSettings(),
+    getTranslations("members"),
+    getTranslations("nav"),
+    getTranslations("roles")
+  ]);
 
-  // Закрытый форум не показывает список участников посторонним.
+  // A members-only forum does not show the member list to outsiders.
   if (settings.membersOnly && !viewer.user) {
-    return (
-      <Card>
-        <EmptyState
-          title="Список участников закрыт"
-          description="Войдите, чтобы увидеть, кто здесь состоит."
-        />
-      </Card>
-    );
+    return <EmptyState title={t("listClosed")} description={t("listClosedHint")} />;
   }
 
   const members = await db
@@ -48,42 +47,43 @@ export default async function MembersPage() {
     .limit(100);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <h1 className="text-xl font-semibold">Участники</h1>
+    <div className="space-y-6">
+      <PageHeading title={nav("members")} />
 
-      <Card className="divide-y divide-border">
+      <div className="divide-y divide-border">
         {members.length === 0 ? (
-          <EmptyState title="Пока никого нет" />
+          <EmptyState title={t("empty")} />
         ) : (
           members.map((member) => (
             <Link
               key={member.username}
               href={`/u/${member.username}`}
-              className="flex items-center gap-3 px-4 py-3 hover:bg-muted/40"
+              className="group flex items-center gap-3 py-3.5"
             >
               <Avatar name={member.name} src={member.image} size="sm" />
 
               <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                  {member.name}
-                  {ROLE_LABEL[member.role] ? (
-                    <Badge tone="primary">{ROLE_LABEL[member.role]}</Badge>
+                <p className="flex flex-wrap items-baseline gap-2 font-serif text-sm font-medium">
+                  <span className="underline-offset-4 group-hover:underline">{member.name}</span>
+                  {member.role === "admin" || member.role === "moderator" ? (
+                    <Badge tone="outline">{roles(member.role)}</Badge>
                   ) : null}
-                  {member.banned ? <Badge tone="danger">Забанен</Badge> : null}
+                  {member.banned ? <Badge tone="danger">{t("banned")}</Badge> : null}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  @{member.username} · с <TimeAgo date={member.createdAt} />
+                  <span className="tnum">@{member.username}</span> · {t("since")}{" "}
+                  <TimeAgo date={member.createdAt} />
                 </p>
               </div>
 
               <div className="text-right text-xs text-muted-foreground">
-                <div className="font-medium text-foreground">{member.reputation}</div>
-                <div>репутация</div>
+                <div className="tnum text-foreground">{member.reputation}</div>
+                <div>{t("reputation")}</div>
               </div>
             </Link>
           ))
         )}
-      </Card>
+      </div>
     </div>
   );
 }

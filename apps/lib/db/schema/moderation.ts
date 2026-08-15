@@ -3,7 +3,7 @@ import { boolean, index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-o
 import { user } from "./auth";
 import { reportReasonEnum, reportStateEnum, reportTargetEnum, sanctionEnum } from "./enums";
 
-/** Сигнал участника о нарушении. Попадает в очередь разбора. */
+/** A member's signal about a violation. It lands in the review queue. */
 export const report = pgTable(
   "reports",
   {
@@ -27,20 +27,20 @@ export const report = pgTable(
 );
 
 /**
- * Аудит-запись: неизменяемый след действия модератора или админа. Пишется всегда,
- * даже когда действие сделал админ над самим собой.
+ * An audit entry: the immutable trace of a moderator or admin action. Always written, even
+ * when an admin did it to themselves.
  */
 export const moderationAction = pgTable(
   "moderation_actions",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
-    /** Машинное имя действия: topic.lock, post.hide, user.ban, category.update. */
+    /** The machine name of the action: topic.lock, post.hide, user.ban, category.update. */
     action: text("action").notNull(),
     targetType: text("target_type").notNull(),
     targetId: text("target_id").notNull(),
     reason: text("reason"),
-    /** Снимок того, что изменилось: до и после. */
+    /** A snapshot of what changed: before and after. */
     metadata: jsonb("metadata").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
   },
@@ -51,7 +51,7 @@ export const moderationAction = pgTable(
   ]
 );
 
-/** Предупреждение, мут или бан. Активной считается непросроченная и неотозванная. */
+/** A warning, a mute or a ban. One counts as active while it is neither expired nor lifted. */
 export const sanction = pgTable(
   "sanctions",
   {
@@ -62,7 +62,7 @@ export const sanction = pgTable(
     kind: sanctionEnum("kind").notNull(),
     reason: text("reason").notNull(),
     issuedById: text("issued_by_id").references(() => user.id, { onDelete: "set null" }),
-    /** Пусто — бессрочно. Для предупреждения не имеет смысла. */
+    /** Empty means indefinite. Meaningless for a warning. */
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     revokedById: text("revoked_by_id").references(() => user.id, { onDelete: "set null" }),
@@ -74,15 +74,15 @@ export const sanction = pgTable(
   ]
 );
 
-/** Стоп-слово или шаблон. Либо помечает пост на разбор, либо не даёт его опубликовать. */
+/** A stop word or pattern. It either flags a post for review or refuses to publish it. */
 export const bannedWord = pgTable(
   "banned_words",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     pattern: text("pattern").notNull(),
-    /** true — регулярное выражение, false — подстрока без учёта регистра. */
+    /** true is a regular expression, false a case-insensitive substring. */
     isRegex: boolean("is_regex").notNull().default(false),
-    /** block — отклонить публикацию, flag — опубликовать и отправить на разбор. */
+    /** block refuses the post, flag publishes it and sends it for review. */
     action: text("action", { enum: ["block", "flag"] })
       .notNull()
       .default("flag"),

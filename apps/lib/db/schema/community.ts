@@ -19,7 +19,7 @@ import {
   subscriptionTargetEnum
 } from "./enums";
 
-/** Один участник — не больше одной реакции каждого типа на пост. */
+/** One member, no more than one reaction of each kind per post. */
 export const reaction = pgTable(
   "reactions",
   {
@@ -48,7 +48,7 @@ export const poll = pgTable(
       .notNull()
       .references(() => topic.id, { onDelete: "cascade" }),
     question: text("question").notNull(),
-    /** Сколько вариантов можно выбрать. 1 — обычный опрос. */
+    /** How many options may be chosen. 1 is an ordinary poll. */
     maxChoices: integer("max_choices").notNull().default(1),
     isAnonymous: boolean("is_anonymous").notNull().default(false),
     closesAt: timestamp("closes_at", { withTimezone: true }),
@@ -94,8 +94,8 @@ export const pollVote = pgTable(
 );
 
 /**
- * Подписка на тему, категорию или тег. Полиморфная по цели: у трёх видов целей
- * одинаковый жизненный цикл и одинаковый набор уровней.
+ * A subscription to a topic, a category or a tag. Polymorphic in its target: all three kinds
+ * of target share a lifecycle and a set of levels.
  */
 export const subscription = pgTable(
   "subscriptions",
@@ -115,7 +115,7 @@ export const subscription = pgTable(
   ]
 );
 
-/** Личная пометка. Уведомлений не порождает — этим отличается от подписки. */
+/** A private marker. It raises no notifications — which is how it differs from a subscription. */
 export const bookmark = pgTable(
   "bookmarks",
   {
@@ -135,7 +135,7 @@ export const bookmark = pgTable(
   ]
 );
 
-/** До какого номера поста участник дочитал тему. Основа счётчика непрочитанного. */
+/** Up to which post position a member has read a topic. The basis of the unread counter. */
 export const topicReadState = pgTable(
   "topic_read_states",
   {
@@ -154,7 +154,7 @@ export const topicReadState = pgTable(
   ]
 );
 
-/** Незаконченный текст. Виден только автору и живёт вне ленты. */
+/** Unfinished text. Visible only to its author and living outside the feed. */
 export const draft = pgTable(
   "drafts",
   {
@@ -163,7 +163,7 @@ export const draft = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     kind: draftKindEnum("kind").notNull(),
-    /** Тема, в которую пишется ответ, либо диалог. Для черновика новой темы пусто. */
+    /** The topic being replied to, or the conversation. Empty for a draft of a new topic. */
     targetId: uuid("target_id"),
     categoryId: uuid("category_id").references(() => category.id, { onDelete: "cascade" }),
     title: text("title"),

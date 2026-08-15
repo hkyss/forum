@@ -184,6 +184,14 @@ Keep the image tag in `.docker/compose.yml` and the `@playwright/test` version
 in `apps/package.json` in step; a mismatch fails at runtime, and nothing checks
 it for you.
 
+The forum's suite reads the interface by its visible words and takes its content
+from the seed, so it needs a database that has had `npm run db:seed` run against
+it and nothing renamed since. The browser shares the gateway's network stack
+(`network_mode: service:gateway`), which is what lets it reach the forum under
+the same address a person uses: Chromium sends every `*.localhost` name to
+loopback without asking a resolver, and Better Auth refuses a sign-in that
+arrives under a name it does not know.
+
 ## Queue Worker
 
 ```bash

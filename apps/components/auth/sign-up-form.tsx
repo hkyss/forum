@@ -1,20 +1,32 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth/client";
+import { isInviteRefusal, normalizeInviteCode } from "@/lib/invites/code";
 
-export function SignUpForm({ requireInvite }: { requireInvite: boolean }) {
+export function SignUpForm({
+  requireInvite,
+  defaultInvite = ""
+}: {
+  requireInvite: boolean;
+  /** The code from an invite link: they already followed it, so there is nothing to type. */
+  defaultInvite?: string;
+}) {
+  const t = useTranslations("auth");
+  const common = useTranslations("common");
+  const inviteText = useTranslations("invites");
   const router = useRouter();
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
-  const [invite, setInvite] = useState("");
+  const [invite, setInvite] = useState(() => normalizeInviteCode(defaultInvite));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -23,7 +35,7 @@ export function SignUpForm({ requireInvite }: { requireInvite: boolean }) {
     setError(null);
 
     if (password !== repeat) {
-      setError("Пароли не совпадают");
+      setError(t("passwordsDiffer"));
       return;
     }
 
@@ -33,8 +45,8 @@ export function SignUpForm({ requireInvite }: { requireInvite: boolean }) {
       email,
       password,
       name: name.trim() || username,
-      // additionalFields объявлены в конфигурации Better Auth, поэтому уходят
-      // тем же запросом, а не отдельным обновлением профиля.
+      // additionalFields are declared in the Better Auth configuration, so they travel in
+      // the same request rather than in a separate profile update.
       username: username.trim().toLowerCase(),
       ...(requireInvite ? { inviteCode: invite } : {})
     } as Parameters<typeof authClient.signUp.email>[0]);
@@ -42,7 +54,13 @@ export function SignUpForm({ requireInvite }: { requireInvite: boolean }) {
     setPending(false);
 
     if (failure) {
-      setError(failure.message ?? "Не удалось зарегистрироваться");
+      // An invite refusal arrives as the name of its reason: the server cannot reach the
+      // message catalogue, while here the reader and their language are already known.
+      setError(
+        isInviteRefusal(failure.message)
+          ? inviteText(`errors.${failure.message}`)
+          : (failure.message ?? t("signUpFailed"))
+      );
       return;
     }
 
@@ -54,11 +72,7 @@ export function SignUpForm({ requireInvite }: { requireInvite: boolean }) {
     <form onSubmit={submit} className="mt-5 space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <Field
-        label="Имя участника"
-        htmlFor="username"
-        hint="Латиница, цифры и дефис. Появится в адресе профиля."
-      >
+      <Field label={t("username")} htmlFor="username" hint={t("usernameHint")}>
         <Input
           id="username"
           required
@@ -71,7 +85,7 @@ export function SignUpForm({ requireInvite }: { requireInvite: boolean }) {
         />
       </Field>
 
-      <Field label="Отображаемое имя" htmlFor="name" hint="Необязательно">
+      <Field label={t("displayName")} htmlFor="name" hint={common("optional")}>
         <Input
           id="name"
           maxLength={60}
@@ -80,7 +94,7 @@ export function SignUpForm({ requireInvite }: { requireInvite: boolean }) {
         />
       </Field>
 
-      <Field label="Электронная почта" htmlFor="email">
+      <Field label={t("email")} htmlFor="email">
         <Input
           id="email"
           type="email"
@@ -91,7 +105,7 @@ export function SignUpForm({ requireInvite }: { requireInvite: boolean }) {
         />
       </Field>
 
-      <Field label="Пароль" htmlFor="password" hint="Не короче восьми символов">
+      <Field label={t("password")} htmlFor="password" hint={t("passwordHint")}>
         <Input
           id="password"
           type="password"
@@ -103,7 +117,7 @@ export function SignUpForm({ requireInvite }: { requireInvite: boolean }) {
         />
       </Field>
 
-      <Field label="Повторите пароль" htmlFor="repeat">
+      <Field label={t("passwordAgain")} htmlFor="repeat">
         <Input
           id="repeat"
           type="password"
@@ -115,18 +129,23 @@ export function SignUpForm({ requireInvite }: { requireInvite: boolean }) {
       </Field>
 
       {requireInvite ? (
-        <Field label="Код приглашения" htmlFor="invite">
+        <Field label={t("inviteCode")} htmlFor="invite" hint={t("inviteCodeHint")}>
           <Input
             id="invite"
             required
+            autoComplete="off"
+            spellCheck={false}
+            className="font-mono uppercase tracking-wider"
             value={invite}
-            onChange={(event) => setInvite(event.target.value)}
+            // The code travels by mail and by messenger, so it arrives in any case and with
+            // anything in place of the dashes — normalise it as it is typed.
+            onChange={(event) => setInvite(normalizeInviteCode(event.target.value))}
           />
         </Field>
       ) : null}
 
       <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Создаём…" : "Зарегистрироваться"}
+        {pending ? t("creating") : t("signUp")}
       </Button>
     </form>
   );

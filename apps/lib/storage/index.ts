@@ -3,12 +3,12 @@ import { localDriver } from "./local";
 import { s3Driver } from "./s3";
 
 /**
- * Хранилище файлов за одним интерфейсом. Реализации две — локальный том и
- * S3-совместимое хранилище, — и выбор между ними делает переменная окружения,
- * а не код, который что-то сохраняет.
+ * File storage behind one interface. There are two implementations — a local volume and
+ * S3-compatible storage — and an environment variable chooses between them, not the code that
+ * happens to be saving something.
  *
- * Ключ объекта одинаков в обеих реализациях, поэтому переезд с диска в S3 не
- * требует ни миграции базы, ни изменения ссылок в постах.
+ * The object key is the same in both, so moving from disk to S3 needs neither a database
+ * migration nor a change to the links inside posts.
  */
 export type StorageDriver = {
   put(key: string, body: Buffer, contentType: string): Promise<void>;
@@ -24,9 +24,9 @@ export function storage(): StorageDriver {
 }
 
 /**
- * Публичный адрес файла. По умолчанию отдаётся собственным маршрутом: так
- * работают оба драйвера и приватный бакет, а раздачу можно перенести на CDN,
- * задав STORAGE_PUBLIC_BASE_URL.
+ * A file's public address. By default it is served by our own route: that works for both
+ * drivers and for a private bucket, and delivery can be moved to a CDN by setting
+ * STORAGE_PUBLIC_BASE_URL.
  */
 export function urlFor(key: string): string {
   const base = env().STORAGE_PUBLIC_BASE_URL?.replace(/\/$/, "");
@@ -34,18 +34,18 @@ export function urlFor(key: string): string {
 }
 
 /**
- * Ключ объекта: вид, год-месяц и случайное имя. Раскладка по месяцам не даёт
- * одному каталогу разрастись до сотен тысяч файлов, а случайное имя не даёт
- * угадать чужой файл перебором.
+ * The object key: kind, year-month and a random name. Laying files out by month keeps one
+ * directory from growing to hundreds of thousands of entries, and a random name keeps somebody
+ * else's file from being guessed by brute force.
  */
 export function buildKey(kind: "avatar" | "attachment", extension: string): string {
   const now = new Date();
   const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
   const name = crypto.randomUUID().replace(/-/g, "");
 
-  // Расширение приходит из имени файла, то есть от постороннего. Оставляем
-  // только буквы и цифры: иначе «.../etc/passwd» вписал бы в ключ лишние
-  // сегменты пути, и ключ перестал бы быть тем, чем притворяется.
+  // The extension comes from the filename, which is to say from an outsider. Only letters and
+  // digits survive: otherwise ".../etc/passwd" would write extra path segments into the key,
+  // and the key would stop being what it pretends to be.
   const suffix =
     extension
       .toLowerCase()
@@ -55,7 +55,7 @@ export function buildKey(kind: "avatar" | "attachment", extension: string): stri
   return `${kind}/${month}/${name}.${suffix}`;
 }
 
-/** Ключ обязан оставаться внутри хранилища: никаких «..» и абсолютных путей. */
+/** The key has to stay inside the store: no "..", no absolute paths. */
 export function isSafeKey(key: string): boolean {
   return (
     key.length > 0 &&

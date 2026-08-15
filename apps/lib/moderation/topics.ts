@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   category,
@@ -13,19 +13,17 @@ import {
 import { firstImageOf } from "../markdown";
 import { isModeratorOf, type Viewer } from "../permissions";
 import { uniqueTopicSlug } from "../forum/slug";
-import type { WriteResult } from "../forum/write";
+import { refreshCategoryCounters, refreshTopicTail, type WriteResult } from "../forum/write";
 import { audit } from "./audit";
+import { err } from "../errors";
 
 /**
- * Объединение и разделение тем.
+ * Merging and splitting topics.
  *
- * Общее правило обеих операций: постоянные ссылки должны пережить перестановку.
- * Поэтому слитая тема остаётся строкой с указанием, куда она уехала, а при
- * разделении оставшиеся сообщения сохраняют свои номера — в нумерации просто
- * появляются пропуски.
+ * The rule both operations share: permanent links must survive the rearrangement. So a
+ * merged topic stays as a row that records where it went, and on a split the remaining posts
+ * keep their positions — the numbering simply gains gaps.
  */
-
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 async function loadForModeration(viewer: Viewer, topicId: string) {
   const [row] = await db
@@ -35,7 +33,8 @@ async function loadForModeration(viewer: Viewer, topicId: string) {
       title: topic.title,
       categoryId: topic.categoryId,
       state: topic.state,
-      mergedIntoId: topic.mergedIntoId
+      mergedIntoId: topic.mergedIntoId,
+      duplicateOfId: topic.duplicateOfId
     })
     .from(topic)
     .where(eq(topic.id, topicId))
@@ -45,61 +44,27 @@ async function loadForModeration(viewer: Viewer, topicId: string) {
   return isModeratorOf(viewer, row.categoryId) ? row : null;
 }
 
-/** Пересчёт хвоста темы: последнее сообщение, счётчики, число участников. */
-async function refreshTopicTail(tx: Tx, topicId: string): Promise<void> {
-  const [last] = await tx
-    .select({
-      id: post.id,
-      authorId: post.authorId,
-      createdAt: post.createdAt
-    })
-    .from(post)
-    .where(and(eq(post.topicId, topicId), eq(post.state, "visible")))
-    .orderBy(sql`${post.position} desc`)
-    .limit(1);
-
-  const [counts] = await tx
-    .select({
-      posts: sql<number>`count(*)::int`,
-      participants: sql<number>`count(distinct ${post.authorId})::int`
-    })
-    .from(post)
-    .where(and(eq(post.topicId, topicId), ne(post.state, "deleted")));
-
-  await tx
-    .update(topic)
-    .set({
-      postsCount: counts?.posts ?? 0,
-      participantsCount: Math.max(1, counts?.participants ?? 1),
-      lastPostId: last?.id ?? null,
-      lastPosterId: last?.authorId ?? null,
-      lastPostAt: last?.createdAt ?? undefined,
-      updatedAt: new Date()
-    })
-    .where(eq(topic.id, topicId));
-}
-
 export async function mergeTopics(
   viewer: Viewer,
   input: { sourceId: string; targetId: string; reason?: string }
 ): Promise<WriteResult<{ targetSlug: string; moved: number }>> {
   const actor = viewer.user;
-  if (!actor) return { ok: false, error: "Требуется вход" };
+  if (!actor) return { ok: false, error: err("signInRequired") };
 
   if (input.sourceId === input.targetId) {
-    return { ok: false, error: "Тему нельзя влить саму в себя" };
+    return { ok: false, error: err("noMergeIntoSelf") };
   }
 
   const source = await loadForModeration(viewer, input.sourceId);
   const target = await loadForModeration(viewer, input.targetId);
 
-  if (!source) return { ok: false, error: "Нет прав на исходную тему или её нет" };
-  if (!target) return { ok: false, error: "Нет прав на тему назначения или её нет" };
-  if (source.mergedIntoId) return { ok: false, error: "Эта тема уже влита в другую" };
-  if (target.mergedIntoId) return { ok: false, error: "Тема назначения сама влита в другую" };
+  if (!source) return { ok: false, error: err("sourceMissingOrForbidden") };
+  if (!target) return { ok: false, error: err("destinationMissingOrForbidden") };
+  if (source.mergedIntoId) return { ok: false, error: err("alreadyMerged") };
+  if (target.mergedIntoId) return { ok: false, error: err("destinationWasMerged") };
 
-  // Два опроса в одной теме не имеют смысла, а выбрасывать чужие голоса
-  // молча — тем более. Пусть модератор решит, что делать, до объединения.
+  // Two polls in one topic make no sense, and silently discarding other people's votes makes
+  // even less. Let the moderator decide what to do before merging.
   const polls = await db
     .select({ topicId: poll.topicId })
     .from(poll)
@@ -109,7 +74,7 @@ export async function mergeTopics(
   const targetHasPoll = polls.some((row) => row.topicId === target.id);
 
   if (sourceHasPoll && targetHasPoll) {
-    return { ok: false, error: "В обеих темах есть опрос — объединить их нельзя" };
+    return { ok: false, error: err("bothHavePolls") };
   }
 
   const moved = await db.transaction(async (tx) => {
@@ -129,8 +94,8 @@ export async function mergeTopics(
       .where(eq(post.topicId, source.id))
       .returning({ id: post.id });
 
-    // Прочитанное переносится со сдвигом: иначе человек, дочитавший исходную
-    // тему, увидел бы её сообщения снова как новые.
+    // Read markers move with an offset: otherwise someone who had finished the source topic
+    // would see its posts again as new.
     await tx.execute(sql`
       insert into topic_read_states (user_id, topic_id, last_read_position, last_read_at)
       select user_id, ${target.id}, last_read_position + ${offset}, last_read_at
@@ -146,7 +111,7 @@ export async function mergeTopics(
 
     await tx.delete(topicReadState).where(eq(topicReadState.topicId, source.id));
 
-    // Подписчики исходной темы продолжают следить за разговором.
+    // Subscribers of the source topic keep following the conversation.
     await tx.execute(sql`
       insert into subscriptions (user_id, target_type, target_id, level)
       select user_id, 'topic', ${target.id}, level
@@ -176,9 +141,8 @@ export async function mergeTopics(
       .where(eq(notification.topicId, source.id));
 
     /*
-     * Исходная тема не удаляется физически: по её адресу ходят ссылки. Она
-     * помечается слитой и уводит на тему назначения, а из лент исчезает как
-     * удалённая.
+     * The source topic is not physically deleted: links travel to its address. It is marked
+     * as merged, leads to the destination topic, and disappears from feeds as deleted.
      */
     await tx
       .update(topic)
@@ -187,17 +151,13 @@ export async function mergeTopics(
         mergedAt: new Date(),
         state: "deleted",
         deletedById: actor.id,
-        deleteReason: input.reason ?? "Объединена с другой темой",
+        deleteReason: input.reason ?? "Merged into another topic",
         postsCount: 0
       })
       .where(eq(topic.id, source.id));
 
     await refreshTopicTail(tx, target.id);
-
-    await tx
-      .update(category)
-      .set({ topicsCount: sql`greatest(0, ${category.topicsCount} - 1)` })
-      .where(eq(category.id, source.categoryId));
+    await refreshCategoryCounters(tx, [source.categoryId, target.categoryId]);
 
     await audit(tx, {
       actorId: actor.id,
@@ -223,7 +183,7 @@ export async function splitTopic(
   viewer: Viewer,
   input: {
     sourceId: string;
-    /** Сообщения, уезжающие в новую тему. Первое сообщение унести нельзя. */
+    /** The posts moving to the new topic. The first post cannot be taken. */
     postIds: string[];
     title: string;
     categorySlug?: string;
@@ -231,16 +191,16 @@ export async function splitTopic(
   }
 ): Promise<WriteResult<{ slug: string; moved: number }>> {
   const actor = viewer.user;
-  if (!actor) return { ok: false, error: "Требуется вход" };
+  if (!actor) return { ok: false, error: err("signInRequired") };
 
   const source = await loadForModeration(viewer, input.sourceId);
-  if (!source) return { ok: false, error: "Нет прав на эту тему или её нет" };
+  if (!source) return { ok: false, error: err("topicMissingOrForbidden") };
 
   const title = input.title.trim();
-  if (title.length < 3) return { ok: false, error: "Заголовок новой темы слишком короткий" };
+  if (title.length < 3) return { ok: false, error: err("newTitleTooShort") };
 
   const chosen = [...new Set(input.postIds)];
-  if (chosen.length === 0) return { ok: false, error: "Не выбрано ни одного сообщения" };
+  if (chosen.length === 0) return { ok: false, error: err("noPostsSelected") };
 
   const posts = await db
     .select({
@@ -255,12 +215,12 @@ export async function splitTopic(
     .orderBy(asc(post.position));
 
   if (posts.length !== chosen.length) {
-    return { ok: false, error: "Некоторые сообщения не из этой темы" };
+    return { ok: false, error: err("postsFromAnotherTopic") };
   }
 
-  // Первое сообщение содержит саму тему: унести его значит обезглавить разговор.
+  // The first post carries the topic itself: taking it would behead the conversation.
   if (posts.some((item) => item.position === 1)) {
-    return { ok: false, error: "Первое сообщение темы вынести нельзя" };
+    return { ok: false, error: err("cannotSplitFirstPost") };
   }
 
   const [remaining] = await db
@@ -269,7 +229,7 @@ export async function splitTopic(
     .where(and(eq(post.topicId, source.id), notInArray(post.id, chosen)));
 
   if ((remaining?.count ?? 0) === 0) {
-    return { ok: false, error: "В исходной теме не останется ни одного сообщения" };
+    return { ok: false, error: err("sourceWouldBeEmpty") };
   }
 
   let categoryId = source.categoryId;
@@ -281,9 +241,9 @@ export async function splitTopic(
       .where(eq(category.slug, input.categorySlug))
       .limit(1);
 
-    if (!destination) return { ok: false, error: "Категория не найдена" };
+    if (!destination) return { ok: false, error: err("categoryNotFound") };
     if (!isModeratorOf(viewer, destination.id)) {
-      return { ok: false, error: "Нет прав на модерацию категории назначения" };
+      return { ok: false, error: err("notModeratorOfDestination") };
     }
     categoryId = destination.id;
   }
@@ -307,9 +267,9 @@ export async function splitTopic(
       .returning({ id: topic.id });
 
     /*
-     * В новой теме нумерация плотная и начинается с единицы. В исходной номера
-     * оставшихся сообщений не трогаются: пропуски безобидны, а ссылки вида
-     * #post-7 продолжают вести туда же, куда вели.
+     * In the new topic the numbering is dense and starts at one. In the source topic the
+     * positions of the remaining posts are left alone: gaps are harmless, and links like
+     * #post-7 keep leading where they led.
      */
     let position = 0;
     for (const item of posts) {
@@ -317,7 +277,7 @@ export async function splitTopic(
       await tx.update(post).set({ topicId: newTopic.id, position }).where(eq(post.id, item.id));
     }
 
-    // Ответы, ссылавшиеся через границу разделения, теряют адресата.
+    // Replies that pointed across the split boundary lose their addressee.
     await tx
       .update(post)
       .set({ replyToPostId: null })
@@ -335,13 +295,9 @@ export async function splitTopic(
 
     await refreshTopicTail(tx, newTopic.id);
     await refreshTopicTail(tx, source.id);
+    await refreshCategoryCounters(tx, [categoryId, source.categoryId]);
 
-    await tx
-      .update(category)
-      .set({ topicsCount: sql`${category.topicsCount} + 1` })
-      .where(eq(category.id, categoryId));
-
-    // Автор новой темы следит за ней, как если бы сам её завёл.
+    // The new topic's author follows it as if they had started it themselves.
     if (opener.authorId) {
       await tx
         .insert(subscription)
@@ -371,8 +327,121 @@ export async function splitTopic(
 }
 
 /**
- * Куда уводит адрес слитой темы. Запрос отдельный и намеренно простой: строка
- * помечена удалённой, поэтому обычная выборка темы её не вернёт.
+ * Closing a topic as a repeat of another.
+ *
+ * The difference from a merge is the whole point: a merge decides the second conversation was
+ * not worth keeping and moves its posts away, while this decides it was — the replies stay
+ * where they were written, the address keeps working, and what the topic gains is a lock and a
+ * pointer at the original. Only a moderator can tell those two cases apart, so the engine never
+ * marks a duplicate on its own; it only warns an author before they publish.
+ */
+export async function markDuplicate(
+  viewer: Viewer,
+  input: { topicId: string; originalId: string; reason?: string }
+): Promise<WriteResult<{ originalSlug: string }>> {
+  const actor = viewer.user;
+  if (!actor) return { ok: false, error: err("signInRequired") };
+
+  if (input.topicId === input.originalId) {
+    return { ok: false, error: err("noDuplicateOfSelf") };
+  }
+
+  const duplicate = await loadForModeration(viewer, input.topicId);
+  const original = await loadForModeration(viewer, input.originalId);
+
+  if (!duplicate) return { ok: false, error: err("topicMissingOrForbidden") };
+  if (!original) return { ok: false, error: err("originalMissingOrForbidden") };
+  if (duplicate.mergedIntoId) {
+    return { ok: false, error: err("topicWasMerged") };
+  }
+  if (original.mergedIntoId) {
+    return { ok: false, error: err("originalWasMerged") };
+  }
+
+  /*
+   * Chains are collapsed rather than refused. If the original is itself a duplicate, the answer
+   * a reader wants is the topic at the end of the chain, not a second hop — and resolving here
+   * means the column can never hold one, so nothing downstream has to walk it.
+   */
+  const [ultimate] = await db
+    .select({ id: topic.id, slug: topic.slug })
+    .from(topic)
+    .where(eq(topic.id, original.duplicateOfId ?? original.id))
+    .limit(1);
+
+  if (!ultimate) return { ok: false, error: err("originalMissingOrForbidden") };
+  if (ultimate.id === duplicate.id) {
+    return { ok: false, error: err("noDuplicateOfSelf") };
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(topic)
+      .set({
+        duplicateOfId: ultimate.id,
+        markedDuplicateAt: new Date(),
+        // Locked, because the conversation continues in the original. The posts already here
+        // stay readable — that is what separates this from a merge.
+        isLocked: true,
+        updatedAt: new Date()
+      })
+      .where(eq(topic.id, duplicate.id));
+
+    await audit(tx, {
+      actorId: actor.id,
+      action: "topic.duplicate",
+      targetType: "topic",
+      targetId: duplicate.id,
+      reason: input.reason ?? null,
+      metadata: { originalId: ultimate.id, originalSlug: ultimate.slug }
+    });
+  });
+
+  return { ok: true, value: { originalSlug: ultimate.slug } };
+}
+
+/**
+ * Undoing the mark. The lock goes with it: it was placed by this action, so it is this action's
+ * to remove. A topic a moderator locked for another reason and then marked would come out of
+ * this unlocked, which is the cost of not keeping a second column to remember why.
+ */
+export async function clearDuplicate(
+  viewer: Viewer,
+  topicId: string
+): Promise<WriteResult<{ topicId: string }>> {
+  const actor = viewer.user;
+  if (!actor) return { ok: false, error: err("signInRequired") };
+
+  const row = await loadForModeration(viewer, topicId);
+  if (!row) return { ok: false, error: err("topicMissingOrForbidden") };
+  if (!row.duplicateOfId) return { ok: false, error: err("notADuplicate") };
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(topic)
+      .set({
+        duplicateOfId: null,
+        markedDuplicateAt: null,
+        isLocked: false,
+        updatedAt: new Date()
+      })
+      .where(eq(topic.id, topicId));
+
+    await audit(tx, {
+      actorId: actor.id,
+      action: "topic.duplicate.clear",
+      targetType: "topic",
+      targetId: topicId,
+      metadata: { was: row.duplicateOfId }
+    });
+  });
+
+  return { ok: true, value: { topicId } };
+}
+
+/**
+ * Where a merged topic's address leads. A separate, deliberately simple query: the row is
+ * marked deleted, so an ordinary topic lookup will not return it.
  */
 export async function mergedDestination(slug: string): Promise<string | null> {
   const rows = (await db.execute(sql`
@@ -386,7 +455,7 @@ export async function mergedDestination(slug: string): Promise<string | null> {
   return rows[0]?.slug ?? null;
 }
 
-/** Сообщения темы для выбора при разделении. */
+/** A topic's posts, for choosing among when splitting. */
 export async function postsForSplit(viewer: Viewer, topicId: string) {
   const source = await loadForModeration(viewer, topicId);
   if (!source) return [];

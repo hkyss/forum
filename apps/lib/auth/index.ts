@@ -5,19 +5,32 @@ import { admin, twoFactor } from "better-auth/plugins";
 import { db } from "../db";
 import * as schema from "../db/schema";
 import { appUrl, env } from "../env";
+import { claimInvite, recordRedemption } from "../invites";
 import { sendLetter } from "../mail";
 import { getSettings } from "../settings";
 import { normalizeUsername, uniqueUsername } from "./username";
 
+/** Self-registration. An admin creates a member by a different route. */
+const SIGN_UP_PATH = "/sign-up/email";
+
 /**
- * Конфигурация Better Auth. Роли и баны ведёт его admin-плагин, поэтому колонки
- * role/banned/banExpires в таблице users принадлежат ему, а не форуму.
+ * The invite code travels in the same request as the rest of the form but never lands in a
+ * column on the member: Better Auth keeps only the declared fields from the body.
+ */
+function inviteCodeOf(context: { body?: unknown } | null): string {
+  const body = context?.body as { inviteCode?: unknown } | undefined;
+  return typeof body?.inviteCode === "string" ? body.inviteCode : "";
+}
+
+/**
+ * Better Auth configuration. Roles and bans are run by its admin plugin, so the
+ * role/banned/banExpires columns on the users table belong to it rather than to the forum.
  *
- * Вход только по паре почта-пароль плюс TOTP: внешних провайдеров нет намеренно,
- * форум обязан работать без единого стороннего ключа.
+ * Sign-in is by email and password plus TOTP only: there are deliberately no external
+ * providers, because the forum has to work without a single third-party key.
  */
 export const auth = betterAuth({
-  appName: "Форум",
+  appName: "Forum",
   secret: env().BETTER_AUTH_SECRET,
   baseURL: env().BETTER_AUTH_URL ?? appUrl(),
   trustedOrigins: [appUrl()],
@@ -41,12 +54,12 @@ export const auth = betterAuth({
     sendResetPassword: async ({ user, url }) => {
       await sendLetter({
         to: user.email,
-        subject: "Восстановление пароля",
+        subject: "Password recovery",
         body:
-          "Кто-то запросил смену пароля для вашей учётной записи.\n\n" +
-          "Если это были не вы, просто не открывайте ссылку — пароль останется прежним.",
-        action: { label: "Задать новый пароль", url },
-        footnote: "Ссылка действует один час."
+          "Someone asked to change the password for your account.\n\n" +
+          "If that was not you, simply do not open the link — the password stays as it is.",
+        action: { label: "Set a new password", url },
+        footnote: "The link is valid for one hour."
       });
     }
   },
@@ -57,12 +70,12 @@ export const auth = betterAuth({
     sendVerificationEmail: async ({ user, url }) => {
       await sendLetter({
         to: user.email,
-        subject: "Подтвердите адрес почты",
+        subject: "Confirm your email address",
         body:
-          `Здравствуйте, ${user.name}.\n\n` +
-          "Чтобы начать писать на форуме, подтвердите, что этот адрес ваш.",
-        action: { label: "Подтвердить почту", url },
-        footnote: "Если вы не регистрировались на форуме, письмо можно удалить."
+          `Hello, ${user.name}.\n\n` +
+          "To start posting on the forum, confirm that this address is yours.",
+        action: { label: "Confirm the address", url },
+        footnote: "If you did not register on this forum, this letter can be deleted."
       });
     }
   },
@@ -70,7 +83,7 @@ export const auth = betterAuth({
   user: {
     additionalFields: {
       username: { type: "string", required: true, input: true },
-      locale: { type: "string", required: false, input: true, defaultValue: "ru" },
+      locale: { type: "string", required: false, input: true, defaultValue: "en" },
       timezone: { type: "string", required: false, input: true, defaultValue: "UTC" },
       bio: { type: "string", required: false, input: true },
       website: { type: "string", required: false, input: true },
@@ -95,14 +108,24 @@ export const auth = betterAuth({
     user: {
       create: {
         /**
-         * Единственная точка, через которую заводится участник — включая прямые
-         * обращения к /sign-up/email мимо нашей формы. Поэтому режим регистрации
-         * проверяется здесь, а не в серверном экшене.
+         * The only point through which a member is created — including direct calls to
+         * /sign-up/email that bypass our form. That is why the registration mode is checked
+         * here rather than in a server action.
          */
-        before: async (candidate) => {
+        before: async (candidate, context) => {
           const settings = await getSettings();
           if (settings.registrationMode === "closed") {
-            throw new APIError("FORBIDDEN", { message: "Регистрация на форуме закрыта" });
+            throw new APIError("FORBIDDEN", { message: "Registration on this forum is closed" });
+          }
+
+          // A code is asked for on self-registration only: a member an admin creates has
+          // nobody to invite them — they are already invited.
+          //
+          // What goes out is the name of the refusal, not a finished sentence: the message
+          // catalogue is out of reach here, and the sign-up form translates it itself.
+          if (settings.registrationMode === "invite" && context?.path === SIGN_UP_PATH) {
+            const claim = await claimInvite(inviteCodeOf(context), candidate.email);
+            if (!claim.ok) throw new APIError("BAD_REQUEST", { message: claim.error });
           }
 
           const requested = normalizeUsername(
@@ -111,6 +134,20 @@ export const auth = betterAuth({
           const username = await uniqueUsername(requested);
 
           return { data: { ...candidate, username } };
+        },
+
+        /**
+         * A use of the code was already taken earlier, in before — otherwise two people on
+         * the last remaining place would both get in. What is left here is recording who
+         * actually arrived: before the member is inserted their id does not exist yet.
+         */
+        after: async (created, context) => {
+          if (context?.path !== SIGN_UP_PATH) return;
+
+          const code = inviteCodeOf(context);
+          if (!code) return;
+
+          await recordRedemption(code, created.id);
         }
       }
     }
@@ -118,13 +155,13 @@ export const auth = betterAuth({
 
   plugins: [
     twoFactor({
-      issuer: "Форум",
+      issuer: "Forum",
       otpOptions: { period: 30 }
     }),
     admin({
       defaultRole: "member",
       adminRoles: ["admin"],
-      bannedUserMessage: "Доступ к форуму закрыт"
+      bannedUserMessage: "Access to the forum is closed"
     })
   ]
 });

@@ -38,7 +38,7 @@ const TRANSLIT: Record<string, string> = {
   я: "ya"
 };
 
-/** Транслитерация нужна и здесь, и в слагах тем — правила одни и те же. */
+/** Transliteration is needed both here and in topic slugs — the rules are the same. */
 export function transliterate(value: string): string {
   return value
     .toLowerCase()
@@ -48,8 +48,8 @@ export function transliterate(value: string): string {
 }
 
 /**
- * Имя участника в адресной строке: латиница, цифры, дефис и подчёркивание.
- * Кириллица транслитерируется, чтобы ссылка на профиль оставалась читаемой.
+ * A member's name in the address bar: Latin letters, digits, a dash and an underscore.
+ * Cyrillic is transliterated so that a link to a profile stays readable.
  */
 export function normalizeUsername(raw: string): string {
   const base = transliterate(raw.split("@")[0] ?? raw)
@@ -61,7 +61,7 @@ export function normalizeUsername(raw: string): string {
   return base.length >= 2 ? base : `user-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Добавляет числовой суффикс, пока имя занято. */
+/** Adds a numeric suffix while the name is taken. */
 export async function uniqueUsername(candidate: string): Promise<string> {
   const base = normalizeUsername(candidate);
 

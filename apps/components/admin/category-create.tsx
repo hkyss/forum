@@ -2,6 +2,7 @@
 
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createCategoryAction } from "@/app/actions/admin-categories";
@@ -14,8 +15,11 @@ import {
   DialogTitle,
   DialogTrigger
 } from "@/components/ui/dialog";
+import { useServerError } from "@/components/server-error";
 
 export function CategoryCreate({ parents }: { parents: { id: string; name: string }[] }) {
+  const t = useTranslations("admin");
+  const serverError = useServerError();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<CategoryDraft>(EMPTY_DRAFT);
@@ -34,13 +38,13 @@ export function CategoryCreate({ parents }: { parents: { id: string; name: strin
       });
 
       if (!result.ok) {
-        setError(result.error);
+        setError(serverError(result.error));
         return;
       }
 
       setOpen(false);
       setDraft(EMPTY_DRAFT);
-      toast.success("Категория создана");
+      toast.success(t("categoryCreated"));
       router.push(`/admin/categories/${result.id}`);
       router.refresh();
     });
@@ -56,20 +60,20 @@ export function CategoryCreate({ parents }: { parents: { id: string; name: strin
     >
       <DialogTrigger asChild>
         <Button size="sm">
-          <Plus /> Новая категория
+          <Plus /> {t("newCategory")}
         </Button>
       </DialogTrigger>
 
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Новая категория</DialogTitle>
+          <DialogTitle>{t("newCategory")}</DialogTitle>
         </DialogHeader>
 
         <CategoryForm
           draft={draft}
           onChange={setDraft}
           parents={parents}
-          submitLabel="Создать"
+          submitLabel={t("create")}
           pending={pending}
           error={error}
           onSubmit={submit}

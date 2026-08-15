@@ -7,7 +7,7 @@ import { visibleCategoriesCondition, type Viewer } from "../permissions";
 
 export type { ReportTargetType };
 
-/** Страховка от расхождения: подписи и схема обязаны знать одни и те же виды. */
+/** Insurance against drift: the labels and the schema have to know the same kinds. */
 type EnumMatchesLabels = (typeof reportTargetEnum.enumValues)[number] extends ReportTargetType
   ? ReportTargetType extends (typeof reportTargetEnum.enumValues)[number]
     ? true
@@ -19,18 +19,18 @@ void _typesAgree;
 export type TargetPreview = {
   type: ReportTargetType;
   id: string;
-  /** Заголовок того, на что жалуются: тема, имя участника. */
+  /** The title of what is being reported: a topic, a member's name. */
   title: string;
-  /** Отрывок содержимого — чтобы модератор и жалобщик видели одно и то же. */
+  /** An excerpt of the content — so a moderator and a reporter see the same thing. */
   excerpt: string | null;
-  /** Куда посмотреть глазами. */
+  /** Where to go and look. */
   href: string | null;
 };
 
 /**
- * Что именно обжалуется. Заодно это проверка права: жаловаться можно только на
- * то, что видно самому жалобщику, иначе форма превращается в способ узнать,
- * существует ли сообщение в закрытом разделе.
+ * What exactly is being reported. It doubles as a rights check: you can only report what the
+ * reporter can see, or the form becomes a way to learn whether a post exists in a closed
+ * section.
  */
 export async function describeTarget(
   viewer: Viewer,
@@ -94,7 +94,7 @@ export async function describeTarget(
     };
   }
 
-  // Личное сообщение видно только участникам диалога; жалоба на него подаётся
-  // из самого диалога, где право уже проверено.
+  // A private message is visible only to the people in the conversation; a report on it is
+  // filed from inside that conversation, where the right was already checked.
   return null;
 }

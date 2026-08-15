@@ -9,15 +9,15 @@ import type { StorageDriver } from "./index";
 import { contentTypeOf } from "./local";
 
 /**
- * S3-совместимое хранилище: MinIO локально, любой облачный S3 в продакшене.
- * forcePathStyle обязателен для MinIO — тот не умеет виртуальные хосты бакетов.
+ * S3-compatible storage: MinIO locally, any cloud S3 in production. forcePathStyle is
+ * required for MinIO — it cannot do virtual-hosted bucket names.
  */
 export function s3Driver(): StorageDriver {
   const config = env();
   const bucket = config.S3_BUCKET;
 
   if (!bucket) {
-    throw new Error("STORAGE_DRIVER=s3 требует заполненного S3_BUCKET");
+    throw new Error("STORAGE_DRIVER=s3 requires S3_BUCKET to be set");
   }
 
   const client = new S3Client({

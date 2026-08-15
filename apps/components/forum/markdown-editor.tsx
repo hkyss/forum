@@ -12,41 +12,43 @@ import {
   Quote,
   Strikethrough
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-type Wrap = { before: string; after?: string; block?: boolean; placeholder: string };
+type Wrap = { before: string; after?: string; block?: boolean; sample: string };
 
-const TOOLS: { icon: typeof Bold; title: string; wrap: Wrap }[] = [
-  { icon: Bold, title: "Жирный", wrap: { before: "**", after: "**", placeholder: "текст" } },
-  { icon: Italic, title: "Курсив", wrap: { before: "_", after: "_", placeholder: "текст" } },
+/** Toolbar buttons. `key` names the label in the catalogue under `editor.tools`. */
+const TOOLS: { icon: typeof Bold; key: string; wrap: Wrap }[] = [
+  { icon: Bold, key: "bold", wrap: { before: "**", after: "**", sample: "text" } },
+  { icon: Italic, key: "italic", wrap: { before: "_", after: "_", sample: "text" } },
   {
     icon: Strikethrough,
-    title: "Зачёркнутый",
-    wrap: { before: "~~", after: "~~", placeholder: "текст" }
+    key: "strike",
+    wrap: { before: "~~", after: "~~", sample: "text" }
   },
-  { icon: Code, title: "Код", wrap: { before: "`", after: "`", placeholder: "код" } },
+  { icon: Code, key: "code", wrap: { before: "`", after: "`", sample: "code" } },
   {
     icon: LinkIcon,
-    title: "Ссылка",
-    wrap: { before: "[", after: "](https://)", placeholder: "текст ссылки" }
+    key: "link",
+    wrap: { before: "[", after: "](https://)", sample: "link text" }
   },
-  { icon: Quote, title: "Цитата", wrap: { before: "> ", block: true, placeholder: "цитата" } },
-  { icon: List, title: "Список", wrap: { before: "- ", block: true, placeholder: "пункт" } },
+  { icon: Quote, key: "quote", wrap: { before: "> ", block: true, sample: "quote" } },
+  { icon: List, key: "bullets", wrap: { before: "- ", block: true, sample: "item" } },
   {
     icon: ListOrdered,
-    title: "Нумерованный список",
-    wrap: { before: "1. ", block: true, placeholder: "пункт" }
+    key: "numbers",
+    wrap: { before: "1. ", block: true, sample: "item" }
   }
 ];
 
 /**
- * Редактор Markdown с тулбаром и предпросмотром. Предпросмотр рендерится на
- * сервере тем же конвейером, что и сам пост, — иначе то, что человек видит
- * перед публикацией, расходится с тем, что появится в теме.
+ * A Markdown editor with a toolbar and a preview. The preview is rendered on the server by
+ * the same pipeline as the post itself — otherwise what a person sees before publishing
+ * drifts from what actually lands in the topic.
  */
 export function MarkdownEditor({
   value,
@@ -63,6 +65,7 @@ export function MarkdownEditor({
   autoFocus?: boolean;
   id?: string;
 }) {
+  const t = useTranslations("editor");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<"write" | "preview">("write");
@@ -71,7 +74,7 @@ export function MarkdownEditor({
   const [uploading, setUploading] = useState(0);
   const [dragging, setDragging] = useState(false);
 
-  /** Вставляет текст на место курсора, не затирая написанное. */
+  /** Inserts text at the caret without overwriting what is already there. */
   function insertAtCaret(text: string) {
     const field = textareaRef.current;
     const at = field?.selectionStart ?? value.length;
@@ -86,8 +89,8 @@ export function MarkdownEditor({
   }
 
   /**
-   * Загрузка идёт по одному файлу: так первая же ошибка называет конкретный
-   * файл, а не обрывает всю пачку молча.
+   * Files upload one at a time: that way the first failure names the file it happened on
+   * instead of silently cutting the whole batch short.
    */
   async function uploadFiles(files: File[]) {
     if (files.length === 0) return;
@@ -96,8 +99,8 @@ export function MarkdownEditor({
     for (const file of files) {
       setUploading((count) => count + 1);
 
-      // Место занимается сразу, чтобы человек видел, что файл принят.
-      const placeholder = `\n![загружается ${file.name}]()\n`;
+      // The slot is taken immediately so the person can see the file was accepted.
+      const placeholder = `\n![${t("uploading")} ${file.name}]()\n`;
       insertAtCaret(placeholder);
 
       try {
@@ -114,19 +117,19 @@ export function MarkdownEditor({
         };
 
         if (!response.ok || !data.url) {
-          toast.error(data.error ?? "Не удалось загрузить файл");
+          toast.error(data.error ?? t("uploadFailed"));
           onChange(value.replace(placeholder, ""));
           continue;
         }
 
         const markdown = data.isImage
-          ? `\n![${data.name ?? "изображение"}](${data.url})\n`
-          : `\n[${data.name ?? "файл"}](${data.url})\n`;
+          ? `\n![${data.name ?? t("image")}](${data.url})\n`
+          : `\n[${data.name ?? t("file")}](${data.url})\n`;
 
-        // Заменяем именно свою заглушку: за время загрузки текст мог измениться.
+        // Replace this upload's own placeholder: the text may have changed while it ran.
         onChange((textareaRef.current?.value ?? value).replace(placeholder, markdown));
       } catch {
-        toast.error(`Не удалось загрузить ${file.name}`);
+        toast.error(t("uploadFailedNamed", { name: file.name }));
         onChange((textareaRef.current?.value ?? value).replace(placeholder, ""));
       } finally {
         setUploading((count) => count - 1);
@@ -139,7 +142,7 @@ export function MarkdownEditor({
     if (!field) return;
 
     const { selectionStart, selectionEnd } = field;
-    const selected = value.slice(selectionStart, selectionEnd) || wrap.placeholder;
+    const selected = value.slice(selectionStart, selectionEnd) || wrap.sample;
 
     const inserted = wrap.block
       ? selected
@@ -170,7 +173,7 @@ export function MarkdownEditor({
       const data = (await response.json()) as { html?: string };
       setPreview(data.html ?? "");
     } catch {
-      setPreview("<p>Не удалось построить предпросмотр</p>");
+      setPreview(`<p>${t("previewFailed")}</p>`);
     } finally {
       setPreviewing(false);
     }
@@ -182,12 +185,12 @@ export function MarkdownEditor({
         <div className="flex items-center gap-0.5">
           {TOOLS.map((tool) => (
             <Button
-              key={tool.title}
+              key={tool.key}
               type="button"
               variant="ghost"
               size="icon"
-              title={tool.title}
-              aria-label={tool.title}
+              title={t(`tools.${tool.key}`)}
+              aria-label={t(`tools.${tool.key}`)}
               className="size-8"
               onClick={() => applyWrap(tool.wrap)}
             >
@@ -199,8 +202,8 @@ export function MarkdownEditor({
             type="button"
             variant="ghost"
             size="icon"
-            title="Прикрепить файл"
-            aria-label="Прикрепить файл"
+            title={t("attach")}
+            aria-label={t("attach")}
             className="size-8"
             disabled={uploading > 0}
             onClick={() => fileInputRef.current?.click()}
@@ -229,7 +232,7 @@ export function MarkdownEditor({
               tab === "write" ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted"
             )}
           >
-            Написать
+            {t("write")}
           </button>
           <button
             type="button"
@@ -239,7 +242,7 @@ export function MarkdownEditor({
               tab === "preview" ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted"
             )}
           >
-            Предпросмотр
+            {t("preview")}
           </button>
         </div>
       </div>
@@ -264,8 +267,8 @@ export function MarkdownEditor({
             value={value}
             autoFocus={autoFocus}
             onChange={(event) => onChange(event.target.value)}
-            // Скриншот из буфера — самый частый способ приложить картинку,
-            // и он не должен требовать сохранения во временный файл.
+            // A screenshot from the clipboard is the most common way to attach a picture,
+            // and it should not require saving to a temporary file first.
             onPaste={(event) => {
               const files = [...event.clipboardData.files];
               if (files.length === 0) return;
@@ -279,18 +282,18 @@ export function MarkdownEditor({
 
           {dragging ? (
             <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-md border-2 border-dashed border-primary text-sm text-primary">
-              Отпустите, чтобы прикрепить
+              {t("dropHere")}
             </div>
           ) : null}
         </div>
       ) : (
         <div className="min-h-32 p-3">
           {previewing ? (
-            <p className="text-sm text-muted-foreground">Строим предпросмотр…</p>
+            <p className="text-sm text-muted-foreground">{t("previewBuilding")}</p>
           ) : preview ? (
             <div className="prose-post text-[15px]" dangerouslySetInnerHTML={{ __html: preview }} />
           ) : (
-            <p className="text-sm text-muted-foreground">Пока нечего показывать</p>
+            <p className="text-sm text-muted-foreground">{t("previewEmpty")}</p>
           )}
         </div>
       )}

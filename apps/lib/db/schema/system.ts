@@ -15,8 +15,8 @@ import { post } from "./forum";
 import { uploadKindEnum } from "./enums";
 
 /**
- * Настройки форума: название, режим регистрации, лимиты, приватность. Одна строка
- * на ключ, значение — JSON. Схему значений задаёт lib/settings, а не БД.
+ * Forum settings: name, registration mode, limits, privacy. One row per key, the value is
+ * JSON. The shape of the values is set by lib/settings, not by the database.
  */
 export const forumSetting = pgTable("forum_settings", {
   key: text("key").primaryKey(),
@@ -26,8 +26,8 @@ export const forumSetting = pgTable("forum_settings", {
 });
 
 /**
- * Загруженный файл. Ключ в хранилище не зависит от того, диск это или S3 —
- * реализацию выбирает STORAGE_DRIVER.
+ * An uploaded file. The key in storage does not depend on whether it is disk or S3 —
+ * STORAGE_DRIVER picks the implementation.
  */
 export const upload = pgTable(
   "uploads",
@@ -68,17 +68,23 @@ export const postAttachment = pgTable(
   ]
 );
 
-/** Приглашение. Работает, когда режим регистрации — по приглашениям. */
+/** An invite. It works when the registration mode is by invite. */
 export const invite = pgTable(
   "invites",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     code: text("code").notNull(),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
-    /** Если задан — код принимает только этот адрес. */
+    /** If set, only this address may accept the code. */
     email: text("email"),
     usesLeft: integer("uses_left").notNull().default(1),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
+    /**
+     * A revoked invite stays as a row: people may already have arrived through it, and who
+     * brought whom outlives the revocation. So a revocation is a timestamp, not a deletion and
+     * not a zeroed remainder.
+     */
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
   },
   (t) => [
@@ -102,8 +108,8 @@ export const inviteRedemption = pgTable(
 );
 
 /**
- * Заявка на вступление, когда режим регистрации — с одобрением. Участник уже
- * создан, но до одобрения не может писать.
+ * A membership request, for when the registration mode is by approval. The member already
+ * exists but cannot write until approved.
  */
 export const membershipRequest = pgTable(
   "membership_requests",
@@ -122,11 +128,11 @@ export const membershipRequest = pgTable(
   (t) => [index("membership_requests_state_idx").on(t.state, t.createdAt)]
 );
 
-/** Счётчик действий в скользящем окне. Антиспам и защита форм опираются на него. */
+/** An action counter over a sliding window. Anti-spam and form protection lean on it. */
 export const actionRate = pgTable(
   "action_rates",
   {
-    /** Составной ключ вида "post:create:<userId>" либо "signup:<ip>". */
+    /** A composite key like "post:create:<userId>" or "signup:<ip>". */
     key: text("key").primaryKey(),
     count: integer("count").notNull().default(0),
     windowStartedAt: timestamp("window_started_at", { withTimezone: true }).notNull().defaultNow()

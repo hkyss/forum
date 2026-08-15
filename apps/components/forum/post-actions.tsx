@@ -2,6 +2,7 @@
 
 import { Bookmark, CheckCircle2, Flag, Quote, SmilePlus } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
@@ -17,14 +18,16 @@ import {
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { useServerError } from "@/components/server-error";
 
+/** The fixed set of reactions. Their names live in the catalogue under `reactions`. */
 const REACTIONS = [
-  { kind: "like", emoji: "👍", title: "Нравится" },
-  { kind: "heart", emoji: "❤️", title: "Сердце" },
-  { kind: "laugh", emoji: "😄", title: "Смешно" },
-  { kind: "tada", emoji: "🎉", title: "Праздник" },
-  { kind: "confused", emoji: "😕", title: "Непонятно" },
-  { kind: "eyes", emoji: "👀", title: "Слежу" }
+  { kind: "like", emoji: "👍" },
+  { kind: "heart", emoji: "❤️" },
+  { kind: "laugh", emoji: "😄" },
+  { kind: "tada", emoji: "🎉" },
+  { kind: "confused", emoji: "😕" },
+  { kind: "eyes", emoji: "👀" }
 ] as const;
 
 type Kind = (typeof REACTIONS)[number]["kind"];
@@ -50,6 +53,9 @@ export function PostActions({
   isSolution: boolean;
   onQuote?: () => void;
 }) {
+  const t = useTranslations("forum");
+  const serverError = useServerError();
+  const reactionName = useTranslations("reactions");
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [reactions, setReactions] = useState(counts);
@@ -57,8 +63,8 @@ export function PostActions({
   const [saved, setSaved] = useState(bookmarked);
 
   function react(kind: Kind) {
-    // Оптимистично: реакция — самое частое действие на форуме, и ждать
-    // круговой рейс ради смены цвета кнопки незачем.
+    // Optimistic: a reaction is the most frequent action on a forum, and waiting for a
+    // round trip just to change a button's colour buys nothing.
     const active = own.includes(kind);
     setOwn(active ? own.filter((value) => value !== kind) : [...own, kind]);
     setReactions((current) => {
@@ -73,7 +79,7 @@ export function PostActions({
     startTransition(async () => {
       const result = await toggleReactionAction({ postId, kind, topicSlug });
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(serverError(result.error));
         setOwn(mine);
         setReactions(counts);
       }
@@ -85,11 +91,11 @@ export function PostActions({
     startTransition(async () => {
       const result = await toggleBookmarkAction({ postId, path: `/t/${topicSlug}` });
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(serverError(result.error));
         setSaved(bookmarked);
         return;
       }
-      toast.success(result.bookmarked ? "Добавлено в закладки" : "Убрано из закладок");
+      toast.success(result.bookmarked ? t("bookmarkAdded") : t("bookmarkRemoved"));
     });
   }
 
@@ -97,10 +103,10 @@ export function PostActions({
     startTransition(async () => {
       const result = await markSolutionAction({ postId, topicSlug });
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(serverError(result.error));
         return;
       }
-      toast.success(result.solved ? "Отмечено решением" : "Отметка снята");
+      toast.success(result.solved ? t("solutionSet") : t("solutionUnset"));
       router.refresh();
     });
   }
@@ -117,7 +123,7 @@ export function PostActions({
               type="button"
               onClick={() => react(item.kind)}
               disabled={pending}
-              title={meta?.title}
+              title={reactionName(item.kind)}
               className={cn(
                 "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs",
                 own.includes(item.kind)
@@ -133,7 +139,7 @@ export function PostActions({
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-7" aria-label="Поставить реакцию">
+          <Button variant="ghost" size="icon" className="size-7" aria-label={t("addReaction")}>
             <SmilePlus />
           </Button>
         </DropdownMenuTrigger>
@@ -142,7 +148,7 @@ export function PostActions({
             <button
               key={item.kind}
               type="button"
-              title={item.title}
+              title={reactionName(item.kind)}
               onClick={() => react(item.kind)}
               className="rounded-sm px-1.5 py-1 text-base hover:bg-muted"
             >
@@ -154,7 +160,7 @@ export function PostActions({
 
       {canReply && onQuote ? (
         <Button variant="ghost" size="sm" className="h-7" onClick={onQuote}>
-          <Quote /> Цитировать
+          <Quote /> {t("quote")}
         </Button>
       ) : null}
 
@@ -163,7 +169,7 @@ export function PostActions({
         size="icon"
         className={cn("size-7", saved && "text-primary")}
         onClick={bookmarkToggle}
-        aria-label={saved ? "Убрать из закладок" : "В закладки"}
+        aria-label={saved ? t("removeBookmark") : t("bookmark")}
       >
         <Bookmark />
       </Button>
@@ -176,19 +182,24 @@ export function PostActions({
           onClick={solution}
           disabled={pending}
         >
-          <CheckCircle2 /> {isSolution ? "Снять решение" : "Решение"}
+          <CheckCircle2 /> {isSolution ? t("unmarkSolution") : t("solution")}
         </Button>
       ) : null}
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="ml-auto size-7" aria-label="Ещё">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ml-auto size-7"
+            aria-label={t("moreActions")}
+          >
             <Flag />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem asChild>
-            <a href={`/report?target=post&id=${postId}`}>Пожаловаться</a>
+            <a href={`/report?target=post&id=${postId}`}>{t("report")}</a>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

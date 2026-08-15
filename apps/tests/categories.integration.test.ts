@@ -1,7 +1,7 @@
 /**
- * Админка категорий против настоящей базы. Проверяются инварианты, ради которых
- * сервис и существует: глубина не больше двух уровней, согласованность прав,
- * запрет удаления непустого раздела и назначение модераторов.
+ * The category admin against a real database. What is checked is what the service exists for:
+ * never deeper than two levels, rights that stay consistent, a non-empty section that refuses
+ * to be deleted, and moderators who can be appointed.
  */
 import { eq, inArray, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -86,8 +86,8 @@ afterAll(async () => {
   await rawSql.end();
 });
 
-describe("создание", () => {
-  it("заводит категорию и пишет аудит-запись", async () => {
+describe("creating", () => {
+  it("creates a category and writes an audit entry", async () => {
     const result = await createCategory(admin(), {
       name: "Тестовый раздел",
       slug: `${RUN}-root`,
@@ -106,7 +106,7 @@ describe("создание", () => {
     expect(record?.action).toBe("category.create");
   });
 
-  it("не пускает не-админа", async () => {
+  it("turns away anyone who is not an admin", async () => {
     const result = await createCategory(viewerFor("member", "member"), {
       name: "Не должно появиться",
       slug: `${RUN}-nope`
@@ -115,7 +115,7 @@ describe("создание", () => {
     expect(result.ok).toBe(false);
   });
 
-  it("отказывает при занятом адресе", async () => {
+  it("refuses when the address is taken", async () => {
     const result = await createCategory(admin(), {
       name: "Дубль",
       slug: `${RUN}-root`
@@ -123,10 +123,10 @@ describe("создание", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("занят");
+    expect(result.error.key).toBe("slugTaken");
   });
 
-  it("отказывает, если писать может тот, кому нельзя читать", async () => {
+  it("refuses when someone who may not read may write", async () => {
     const result = await createCategory(admin(), {
       name: "Противоречивые права",
       slug: `${RUN}-broken`,
@@ -136,12 +136,12 @@ describe("создание", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("нельзя читать");
+    expect(result.error.key).toBe("readRequiredForTopics");
   });
 });
 
-describe("вложенность", () => {
-  it("допускает второй уровень", async () => {
+describe("nesting", () => {
+  it("allows a second level", async () => {
     const child = await createCategory(admin(), {
       name: "Подраздел",
       slug: `${RUN}-child`,
@@ -152,7 +152,7 @@ describe("вложенность", () => {
     if (child.ok) createdCategoryIds.push(child.value.id);
   });
 
-  it("не допускает третий", async () => {
+  it("does not allow a third", async () => {
     const grandchild = await createCategory(admin(), {
       name: "Внук",
       slug: `${RUN}-grandchild`,
@@ -161,10 +161,10 @@ describe("вложенность", () => {
 
     expect(grandchild.ok).toBe(false);
     if (grandchild.ok) return;
-    expect(grandchild.error).toContain("двух уровней");
+    expect(grandchild.error.key).toBe("nestingTooDeep");
   });
 
-  it("не даёт вложить категорию, у которой есть свои подкатегории", async () => {
+  it("will not nest a category that has children of its own", async () => {
     const other = await createCategory(admin(), { name: "Сосед", slug: `${RUN}-sibling` });
     expect(other.ok).toBe(true);
     if (!other.ok) return;
@@ -177,10 +177,10 @@ describe("вложенность", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("подкатегории");
+    expect(result.error.key).toBe("categoryHasChildrenNesting");
   });
 
-  it("не даёт сделать категорию родителем самой себе", async () => {
+  it("will not make a category its own parent", async () => {
     const result = await updateCategory(admin(), createdCategoryIds[1], {
       name: "Подраздел",
       parentId: createdCategoryIds[1]
@@ -190,16 +190,16 @@ describe("вложенность", () => {
   });
 });
 
-describe("удаление", () => {
-  it("не удаляет категорию с подкатегориями", async () => {
+describe("deleting", () => {
+  it("does not delete a category with children", async () => {
     const result = await deleteCategory(admin(), createdCategoryIds[0]);
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("подкатегории");
+    expect(result.error.key).toBe("categoryHasChildren");
   });
 
-  it("не удаляет категорию с темами", async () => {
+  it("does not delete a category with topics", async () => {
     const created = await createTopic(viewerFor("member", "member"), {
       categorySlug: `${RUN}-child`,
       title: "Тема мешает удалению",
@@ -215,10 +215,10 @@ describe("удаление", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("тем");
+    expect(result.error.key).toBe("categoryHasTopics");
   });
 
-  it("удаляет пустую", async () => {
+  it("deletes an empty one", async () => {
     const empty = await createCategory(admin(), { name: "Пустая", slug: `${RUN}-empty` });
     expect(empty.ok).toBe(true);
     if (!empty.ok) return;
@@ -231,8 +231,8 @@ describe("удаление", () => {
   });
 });
 
-describe("модераторы категории", () => {
-  it("назначаются по именам и переписываются списком целиком", async () => {
+describe("category moderators", () => {
+  it("are assigned by name and rewritten as a whole list", async () => {
     const assigned = await setCategoryModerators(admin(), createdCategoryIds[0], [`${RUN}-member`]);
 
     expect(assigned.ok).toBe(true);
@@ -245,7 +245,7 @@ describe("модераторы категории", () => {
       .where(eq(categoryModerator.categoryId, createdCategoryIds[0]));
     expect(rows).toHaveLength(1);
 
-    // Пустой список снимает всех.
+    // An empty list removes everyone.
     const cleared = await setCategoryModerators(admin(), createdCategoryIds[0], []);
     expect(cleared.ok).toBe(true);
 
@@ -256,17 +256,17 @@ describe("модераторы категории", () => {
     expect(after).toHaveLength(0);
   });
 
-  it("называет несуществующих поимённо", async () => {
+  it("names the ones that do not exist", async () => {
     const result = await setCategoryModerators(admin(), createdCategoryIds[0], ["нет-такого"]);
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("нет-такого");
+    expect(String(result.error.params?.names)).toContain("нет-такого");
   });
 });
 
-describe("порядок", () => {
-  it("меняется местами с соседом того же уровня", async () => {
+describe("ordering", () => {
+  it("swaps places with a neighbour on the same level", async () => {
     const before = (await adminListCategories())
       .filter((item) => item.slug.startsWith(RUN))
       .map((item) => item.slug);
@@ -290,8 +290,8 @@ describe("порядок", () => {
   });
 });
 
-describe("вид категории", () => {
-  it("по умолчанию список", async () => {
+describe("category view", () => {
+  it("is a list by default", async () => {
     const created = await createCategory(admin(), { name: "По умолчанию", slug: `${RUN}-default` });
     expect(created.ok).toBe(true);
     if (!created.ok) return;
@@ -301,7 +301,7 @@ describe("вид категории", () => {
     expect(item?.view).toBe("list");
   });
 
-  it("не зависит от режима: галерея и вопрос-ответ уживаются", async () => {
+  it("is independent of the mode: gallery and question-and-answer coexist", async () => {
     const created = await createCategory(admin(), {
       name: "Определите по фото",
       slug: `${RUN}-gallery`,
@@ -318,7 +318,7 @@ describe("вид категории", () => {
     expect(item?.mode).toBe("qa");
   });
 
-  it("переключается правкой и не трогает режим", async () => {
+  it("switches on edit and leaves the mode alone", async () => {
     const target = createdCategoryIds[createdCategoryIds.length - 1];
 
     const updated = await updateCategory(admin(), target, {
@@ -333,8 +333,8 @@ describe("вид категории", () => {
   });
 });
 
-describe("обложка темы", () => {
-  it("берётся из первой картинки первого сообщения", async () => {
+describe("topic cover", () => {
+  it("comes from the first image of the first post", async () => {
     const created = await createTopic(viewerFor("member", "member"), {
       categorySlug: `${RUN}-root`,
       title: "Тема с картинкой",
@@ -350,7 +350,7 @@ describe("обложка темы", () => {
     expect(row.coverUrl).toBe("/files/attachment/2026-08/probe.png");
   });
 
-  it("у темы без картинок пуста", async () => {
+  it("is empty for a topic with no images", async () => {
     const created = await createTopic(viewerFor("member", "member"), {
       categorySlug: `${RUN}-root`,
       title: "Тема без картинок",

@@ -88,6 +88,6 @@ temp/
 .cache/
 __pycache__/
 
-# Продакшен-окружение и резервные копии
+# The production environment and its backups
 deploy/.env
 deploy/backup/

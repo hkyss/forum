@@ -16,7 +16,7 @@ export default tseslint.config(
     }
   },
   {
-    // Конфиги, воркер и скрипты исполняются в Node, а не в браузере.
+    // Configs, the worker and the scripts run in Node, not in a browser.
     files: ["*.mjs", "*.ts", "worker/**/*.ts", "scripts/**/*.ts", "lib/**/*.ts"],
     languageOptions: {
       globals: {
@@ -32,6 +32,18 @@ export default tseslint.config(
     }
   },
   {
+    // The service worker runs in neither the page nor Node: its global is `self`.
+    files: ["public/sw.js"],
+    languageOptions: {
+      globals: {
+        self: "readonly",
+        clients: "readonly",
+        URL: "readonly",
+        fetch: "readonly"
+      }
+    }
+  },
+  {
     ignores: [
       ".next/**",
       ".next-build/**",
@@ -39,7 +51,9 @@ export default tseslint.config(
       "next-env.d.ts",
       "e2e/**",
       "playwright-report/**",
-      "test-results/**"
+      "test-results/**",
+      // Uploads and downloaded model weights. Nothing here is written by hand.
+      "storage/**"
     ]
   }
 );

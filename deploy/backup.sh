@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Резервная копия форума: дамп базы и архив загруженных файлов.
+# A backup of the forum: a database dump and an archive of the uploaded files.
 #
-#   ./deploy/backup.sh [каталог]
+#   ./deploy/backup.sh [directory]
 #
-# Кладите в cron раз в сутки. Бэкап без проверенного восстановления —
-# не бэкап, поэтому рядом лежит restore.sh.
+# Put it in cron once a day. A backup without a restore anyone has tried is not a
+# backup, which is why restore.sh sits beside it.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -15,21 +15,21 @@ COMPOSE=(docker compose -f deploy/compose.prod.yml --env-file deploy/.env)
 
 mkdir -p "$TARGET"
 
-echo "→ дамп базы данных"
+echo "-> dumping the database"
 "${COMPOSE[@]}" exec -T postgres \
   pg_dump --clean --if-exists --no-owner --format=custom \
   -U "${DB_USER:-forum}" "${DB_NAME:-forum}" \
   > "$TARGET/forum-$STAMP.dump"
 
-echo "→ архив загруженных файлов"
+echo "-> archiving the uploaded files"
 "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh app \
   -c 'cd /app/storage && tar -cf - .' > "$TARGET/storage-$STAMP.tar"
 
 gzip -f "$TARGET/storage-$STAMP.tar"
 
-echo "→ чищу копии старше 30 дней"
+echo "-> removing copies older than 30 days"
 find "$TARGET" -name 'forum-*.dump' -mtime +30 -delete
 find "$TARGET" -name 'storage-*.tar.gz' -mtime +30 -delete
 
-echo "готово: $TARGET/forum-$STAMP.dump"
+echo "done: $TARGET/forum-$STAMP.dump"
 ls -lh "$TARGET" | tail -5

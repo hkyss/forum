@@ -1,7 +1,7 @@
-# Продакшен-образ форума. Отдельно от .docker/ — тот принадлежит skeleton и
-# описывает локальную разработку, а это то, что уезжает на сервер.
+# The forum's production image. Kept apart from .docker/, which belongs to the skeleton
+# and describes local development -- this is what goes to a server.
 #
-# Собирать из корня репозитория:
+# Build from the repository root:
 #   docker build -f deploy/Dockerfile -t forum:latest .
 
 FROM node:26-alpine AS deps
@@ -9,15 +9,24 @@ WORKDIR /app
 COPY apps/package.json apps/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
+# What the worker and the migrations need at runtime. They are the reason this stage exists:
+# neither goes through Next, so nothing traces their imports — the worker runs from source
+# under tsx, and its embedding model is reached through a dynamic import that no bundler sees.
+# Installing is the only way to be sure the tree is complete.
+FROM node:26-alpine AS runtime-deps
+WORKDIR /app
+COPY apps/package.json apps/package-lock.json ./
+RUN npm ci --no-audit --no-fund --omit=dev
+
 FROM node:26-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY apps/ ./
-# Standalone-выход включается переменной, чтобы dev-сборка его не собирала.
+# The standalone output is switched on by a variable so a dev build never produces it.
 ENV NEXT_OUTPUT=standalone
 ENV NODE_ENV=production
-# Значения-заглушки: на этапе сборки к БД никто не ходит, но модуль окружения
-# проверяет форму переменных при импорте.
+# Placeholders: nothing reaches the database while building, but the environment module
+# checks the shape of the variables on import.
 ENV DATABASE_URL=postgresql://build:build@localhost:5432/build
 ENV BETTER_AUTH_SECRET=build-time-placeholder-secret
 RUN npm run build
@@ -33,17 +42,21 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
-# Standalone-сборка тянет за собой ровно те модули, что нужны в рантайме.
+# Production dependencies first, then the standalone output on top: where the two overlap,
+# the modules Next traced and rewrote are the ones that should win.
+COPY --from=runtime-deps --chown=forum:forum /app/node_modules ./node_modules
 COPY --from=build --chown=forum:forum /app/.next/standalone ./
 COPY --from=build --chown=forum:forum /app/.next/static ./.next/static
 COPY --from=build --chown=forum:forum /app/public ./public
 
-# Миграции и воркер живут вне standalone-выхода: им нужен исходник и tsx.
+# Migrations and the worker live outside the standalone output: they need the source and tsx.
 COPY --from=build --chown=forum:forum /app/drizzle ./drizzle
 COPY --from=build --chown=forum:forum /app/drizzle.config.ts ./drizzle.config.ts
 COPY --from=build --chown=forum:forum /app/lib ./lib
 COPY --from=build --chown=forum:forum /app/worker ./worker
 COPY --from=build --chown=forum:forum /app/scripts ./scripts
+# tsx and drizzle-kit are development dependencies that the runtime genuinely needs: one runs
+# the worker, the other applies migrations on start.
 COPY --from=build --chown=forum:forum /app/node_modules/drizzle-kit ./node_modules/drizzle-kit
 COPY --from=build --chown=forum:forum /app/node_modules/tsx ./node_modules/tsx
 COPY --from=build --chown=forum:forum /app/node_modules/.bin ./node_modules/.bin

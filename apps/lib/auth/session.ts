@@ -4,9 +4,8 @@ import type { Role } from "../db/schema";
 import { auth } from "./index";
 
 /**
- * Участник в том виде, в каком его видит остальное приложение. Намеренно уже,
- * чем строка в таблице: страницы не должны иметь доступ к хэшу пароля или
- * служебным полям Better Auth.
+ * A member as the rest of the application sees them. Deliberately narrower than the table
+ * row: pages have no business reaching a password hash or Better Auth's own fields.
  */
 export type CurrentUser = {
   id: string;
@@ -21,14 +20,14 @@ export type CurrentUser = {
   emailVerified: boolean;
   twoFactorEnabled: boolean;
   banned: boolean;
-  /** Пока не наступил — писать нельзя, читать можно. */
+  /** Until it passes, writing is off and reading is on. */
   mutedUntil: Date | null;
   isTrusted: boolean;
 };
 
 /**
- * Сессия читается по разу на запрос: cache() из React схлопывает повторные
- * вызовы из разных компонентов одного рендера в один поход в БД.
+ * The session is read once per request: React's cache() collapses repeated calls from
+ * different components of one render into a single trip to the database.
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -43,7 +42,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     email: String(raw.email ?? ""),
     image: (raw.image as string | null) ?? null,
     role: (raw.role as Role) ?? "member",
-    locale: String(raw.locale ?? "ru"),
+    locale: String(raw.locale ?? "en"),
     timezone: String(raw.timezone ?? "UTC"),
     reputation: Number(raw.reputation ?? 0),
     emailVerified: Boolean(raw.emailVerified),
@@ -54,11 +53,11 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   };
 });
 
-/** Для мест, где отсутствие участника — это ошибка программиста, а не сценарий. */
+/** For places where a missing member is a programmer error, not a scenario. */
 export async function requireUser(): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) {
-    throw new Error("Действие требует входа на форум");
+    throw new Error("This action requires signing in to the forum");
   }
   return user;
 }

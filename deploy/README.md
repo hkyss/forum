@@ -1,41 +1,47 @@
-# Развёртывание
+# Deployment
 
-Этот каталог — продакшен-поставка форума. Он намеренно отделён от `.docker/`:
-там локальная разработка под `devctl`, здесь то, что уезжает на сервер.
+This directory is the forum's production delivery. It is deliberately separate from
+`.docker/`: that one is local development under `devctl`, this one is what goes to a server.
 
-## Что нужно
+## What you need
 
-- Docker с Compose v2
-- Домен, указывающий на сервер
-- Обратный прокси с TLS перед приложением (nginx, Caddy, Traefik — любой)
-- SMTP-доступ: без почты не работают подтверждение адреса, сброс пароля и уведомления
+- Docker with Compose v2
+- A domain pointing at the server
+- A TLS reverse proxy in front of the application (nginx, Caddy, Traefik — any of them)
+- SMTP access: without mail there is no address confirmation, password reset or notifications
 
-## Первый запуск
+## First run
 
 ```bash
 cp deploy/.env.prod.example deploy/.env
-$EDITOR deploy/.env          # заполните APP_URL, BETTER_AUTH_SECRET, DB_PASSWORD, SMTP
+$EDITOR deploy/.env          # fill in APP_URL, BETTER_AUTH_SECRET, DB_PASSWORD, SMTP
+```
 
+Decide `FORUM_SEARCH_LANGUAGE` here too — it is the Postgres dictionary that stems forum text.
+Changing it later rewrites both search columns, which means downtime on a large forum
+([ADR 0007](../docs/adr/0007-english-by-default-every-language-a-catalogue.md)).
+
+```bash
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
 ```
 
-Приложение само дожидается базы и накатывает миграции при старте. Проверить:
+The application waits for the database and applies migrations on start. To check:
 
 ```bash
 curl -sf http://127.0.0.1:3000/health && echo ok
 ```
 
-Создать первого администратора (заполнив предварительно `FORUM_ADMIN_*` в `.env`):
+Create the first administrator (having filled in `FORUM_ADMIN_*` in `.env` beforehand):
 
 ```bash
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env run --rm app seed
 ```
 
-После первого входа смените пароль и уберите `FORUM_ADMIN_PASSWORD` из `.env`.
+After the first sign-in, change the password and remove `FORUM_ADMIN_PASSWORD` from `.env`.
 
-## Обратный прокси
+## Reverse proxy
 
-Приложение слушает только петлю. Пример для nginx:
+The application listens on the loopback only. An example for nginx:
 
 ```nginx
 location / {
@@ -44,47 +50,46 @@ location / {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 
-    # Живые уведомления идут потоком SSE — буферизация их убивает.
+    # Live notifications arrive as an SSE stream — buffering kills them.
     proxy_buffering off;
     proxy_read_timeout 1h;
 }
 ```
 
-## Обновление
+## Updating
 
 ```bash
 git pull
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
 ```
 
-Миграции применяются на старте. Сделайте бэкап перед обновлением — команда ниже.
+Migrations run on start. Take a backup before updating — the command is below.
 
-## Бэкапы
+## Backups
 
 ```bash
-./deploy/backup.sh                 # дамп базы + архив загруженных файлов
-./deploy/restore.sh deploy/backup/forum-СТАМП.dump
+./deploy/backup.sh                 # a database dump plus an archive of uploaded files
+./deploy/restore.sh deploy/backup/forum-STAMP.dump
 ```
 
-Поставьте `backup.sh` в cron. Копии старше тридцати дней скрипт удаляет сам.
-Раз в квартал проверяйте восстановление на отдельной машине: непроверенный
-бэкап — это надежда, а не резервная копия.
+Put `backup.sh` in cron. The script deletes copies older than thirty days itself. Once a
+quarter, test a restore on a separate machine: an untested backup is a hope, not a backup.
 
-## Роли одного образа
+## Roles of the one image
 
-| Команда | Что делает |
+| Command | What it does |
 |---|---|
-| `web` (по умолчанию) | Ждёт базу, накатывает миграции, поднимает приложение |
-| `worker` | Фоновые задачи: письма, рассылка уведомлений, push, обслуживание |
-| `migrate` | Только миграции, без запуска приложения |
-| `seed` | Заводит первого администратора и стартовые категории |
+| `web` (default) | Waits for the database, applies migrations, starts the application |
+| `worker` | Background jobs: mail, notification fan-out, push, maintenance |
+| `migrate` | Migrations only, without starting the application |
+| `seed` | Creates the first administrator and the starting categories |
 
-## Что держать в голове
+## Things to keep in mind
 
-- `BETTER_AUTH_SECRET` меняется — разлогинивает всех. Храните его как пароль.
-- `APP_URL` обязан совпадать с тем, что видит браузер, иначе ссылки в письмах
-  и куки сессии окажутся неверными.
-- Постоянных данных два: том `postgres` и том `storage`. Бэкап без второго
-  восстановит обсуждения, но не картинки в них.
-- Redis и отдельный поисковый движок не нужны — всё живёт в Postgres, см.
+- Changing `BETTER_AUTH_SECRET` signs everyone out. Keep it like a password.
+- `APP_URL` has to match what the browser sees, or links in letters and session cookies will
+  be wrong.
+- There are two persistent volumes: `postgres` and `storage`. A backup without the second one
+  restores the discussions but not the pictures in them.
+- Redis and a separate search engine are not needed — everything lives in Postgres, see
   [ADR 0001](../docs/adr/0001-postgres-as-the-only-datastore.md).

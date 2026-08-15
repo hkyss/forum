@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
@@ -8,6 +9,7 @@ import { Field, Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth/client";
 
 export function TwoFactorForm() {
+  const t = useTranslations("auth");
   const router = useRouter();
   const [code, setCode] = useState("");
   const [useBackup, setUseBackup] = useState(false);
@@ -26,7 +28,7 @@ export function TwoFactorForm() {
     setPending(false);
 
     if (result.error) {
-      setError(useBackup ? "Резервный код не подошёл" : "Код не подошёл");
+      setError(useBackup ? t("backupCodeWrong") : t("codeWrong"));
       return;
     }
 
@@ -38,7 +40,7 @@ export function TwoFactorForm() {
     <form onSubmit={submit} className="mt-5 space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <Field label={useBackup ? "Резервный код" : "Код из приложения"} htmlFor="code">
+      <Field label={useBackup ? t("backupCode") : t("appCode")} htmlFor="code">
         <Input
           id="code"
           required
@@ -51,7 +53,7 @@ export function TwoFactorForm() {
       </Field>
 
       <Button type="submit" className="w-full" disabled={pending || !code}>
-        {pending ? "Проверяем…" : "Подтвердить"}
+        {pending ? t("checking") : t("confirm")}
       </Button>
 
       <button
@@ -63,7 +65,7 @@ export function TwoFactorForm() {
           setError(null);
         }}
       >
-        {useBackup ? "Ввести код из приложения" : "Использовать резервный код"}
+        {useBackup ? t("useAppCode") : t("backupCode")}
       </button>
     </form>
   );

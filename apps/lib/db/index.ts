@@ -4,9 +4,9 @@ import { env } from "../env";
 import * as schema from "./schema";
 
 /**
- * Одно соединение на процесс. В dev-режиме Next.js перезагружает модули, поэтому
- * клиент прячется в globalThis — иначе каждая горячая перезагрузка оставляет
- * после себя ещё один пул и Postgres упирается в лимит соединений.
+ * One connection per process. In dev mode Next.js reloads modules, so the client hides in
+ * globalThis — otherwise every hot reload leaves another pool behind and Postgres runs into its
+ * connection limit.
  */
 const globalForDb = globalThis as unknown as {
   __forumSql?: ReturnType<typeof postgres>;
@@ -16,7 +16,7 @@ function client() {
   if (!globalForDb.__forumSql) {
     globalForDb.__forumSql = postgres(env().DATABASE_URL, {
       max: env().NODE_ENV === "production" ? 10 : 5,
-      // Отключаем префетч: он ломает pgbouncer в transaction-режиме.
+      // Prefetch is off: it breaks pgbouncer in transaction mode.
       prepare: false
     });
   }

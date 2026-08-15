@@ -1,25 +1,39 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { SignUpForm } from "@/components/auth/sign-up-form";
 import { Alert, Card } from "@/components/ui/card";
 import { getViewer } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
 
-export const metadata: Metadata = { title: "Регистрация" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("auth");
+  return { title: t("signUpTitle") };
+}
 
-export default async function SignUpPage() {
+export default async function SignUpPage({
+  searchParams
+}: {
+  searchParams: Promise<{ invite?: string }>;
+}) {
   const viewer = await getViewer();
   if (viewer.user) redirect("/");
 
-  const settings = await getSettings();
+  const [settings, { invite }, t] = await Promise.all([
+    getSettings(),
+    searchParams,
+    getTranslations("auth")
+  ]);
 
   if (settings.registrationMode === "closed") {
     return (
       <Card className="p-6">
-        <h1 className="text-lg font-semibold">Регистрация закрыта</h1>
+        <h1 className="font-serif text-xl font-semibold tracking-tight">
+          {t("registrationClosed")}
+        </h1>
         <Alert tone="warning" className="mt-4">
-          Администратор форума временно не принимает новых участников.
+          {t("registrationClosedBody")}
         </Alert>
       </Card>
     );
@@ -27,27 +41,30 @@ export default async function SignUpPage() {
 
   return (
     <Card className="p-6">
-      <h1 className="text-lg font-semibold">Регистрация</h1>
+      <h1 className="font-serif text-xl font-semibold tracking-tight">{t("signUpTitle")}</h1>
       <p className="mt-1 text-sm text-muted-foreground">{settings.forumName}</p>
 
       {settings.registrationMode === "invite" ? (
         <Alert tone="neutral" className="mt-4">
-          Форум закрытый: нужен код приглашения от участника.
+          {invite ? t("inviteAccepted") : t("inviteRequired")}
         </Alert>
       ) : null}
 
       {settings.registrationMode === "approval" ? (
         <Alert tone="neutral" className="mt-4">
-          Заявку рассмотрит администратор. До одобрения писать будет нельзя.
+          {t("approvalNotice")}
         </Alert>
       ) : null}
 
-      <SignUpForm requireInvite={settings.registrationMode === "invite"} />
+      <SignUpForm
+        requireInvite={settings.registrationMode === "invite"}
+        defaultInvite={invite ?? ""}
+      />
 
-      <p className="mt-4 text-sm text-muted-foreground">
-        Уже зарегистрированы?{" "}
-        <Link href="/sign-in" className="text-primary hover:underline">
-          Войти
+      <p className="mt-5 text-sm text-muted-foreground">
+        {t("haveAccount")}{" "}
+        <Link href="/sign-in" className="underline underline-offset-4 hover:text-foreground">
+          {t("signInTitle")}
         </Link>
       </p>
     </Card>

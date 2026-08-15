@@ -35,8 +35,12 @@ export function Separator({ className, ...props }: ComponentProps<"div">) {
   return <div role="separator" className={cn("h-px w-full bg-border", className)} {...props} />;
 }
 
+/**
+ * Labels the engine attaches to someone's content — "solved", "private", a tag. Small,
+ * square and quiet on purpose: a pill with a fill would outrank the title it sits beside.
+ */
 const badgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
+  "inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[0.6875rem] font-medium whitespace-nowrap",
   {
     variants: {
       tone: {
@@ -84,7 +88,7 @@ export function Alert({
   );
 }
 
-/** Пустое состояние: без него список без данных выглядит как поломка. */
+/** An empty state: without one, a list with no data reads as a breakage. */
 export function EmptyState({
   icon,
   title,
@@ -102,7 +106,7 @@ export function EmptyState({
     <div className={cn("flex flex-col items-center gap-3 px-6 py-14 text-center", className)}>
       {icon ? <div className="text-muted-foreground">{icon}</div> : null}
       <div className="space-y-1">
-        <p className="font-medium">{title}</p>
+        <p className="font-serif text-base font-medium">{title}</p>
         {description ? (
           <p className="mx-auto max-w-md text-sm text-muted-foreground">{description}</p>
         ) : null}

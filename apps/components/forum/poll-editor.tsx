@@ -1,6 +1,7 @@
 "use client";
 
 import { BarChart3, Plus, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Switch } from "@/components/ui/input";
 import { MAX_POLL_OPTIONS } from "@/lib/forum/poll-limits";
@@ -24,10 +25,9 @@ export const EMPTY_POLL: PollFormState = {
 };
 
 /**
- * Опрос прикрепляется к теме при создании и живёт вместе с ней. Добавить его к
- * уже существующей теме нельзя — это осознанное ограничение, а не недоделка:
- * иначе голосование появлялось бы посреди обсуждения, часть которого его не
- * видела.
+ * A poll is attached to a topic when the topic is created and lives with it. It cannot be
+ * added to an existing topic — a deliberate limit, not an omission: otherwise a vote would
+ * appear in the middle of a discussion that half the participants never saw.
  */
 export function PollEditor({
   value,
@@ -36,6 +36,8 @@ export function PollEditor({
   value: PollFormState;
   onChange: (value: PollFormState) => void;
 }) {
+  const t = useTranslations("poll");
+
   function set<K extends keyof PollFormState>(key: K, next: PollFormState[K]) {
     onChange({ ...value, [key]: next });
   }
@@ -65,40 +67,40 @@ export function PollEditor({
     <div className="rounded-md border border-border p-3">
       <label className="flex items-center justify-between gap-4">
         <span className="flex items-center gap-2 text-sm font-medium">
-          <BarChart3 className="size-4" /> Добавить опрос
+          <BarChart3 className="size-4" /> {t("add")}
         </span>
         <Switch checked={value.enabled} onCheckedChange={(next) => set("enabled", next)} />
       </label>
 
       {value.enabled ? (
         <div className="mt-4 space-y-4">
-          <Field label="Вопрос" htmlFor="poll-question">
+          <Field label={t("question")} htmlFor="poll-question">
             <Input
               id="poll-question"
               maxLength={300}
               value={value.question}
-              placeholder="О чём спрашиваем?"
+              placeholder={t("questionPlaceholder")}
               onChange={(event) => set("question", event.target.value)}
             />
           </Field>
 
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Варианты</legend>
+            <legend className="text-sm font-medium">{t("options")}</legend>
 
             {value.options.map((option, index) => (
               <div key={index} className="flex gap-2">
                 <Input
                   value={option}
                   maxLength={100}
-                  placeholder={`Вариант ${index + 1}`}
-                  aria-label={`Вариант ${index + 1}`}
+                  placeholder={t("option", { index: index + 1 })}
+                  aria-label={t("option", { index: index + 1 })}
                   onChange={(event) => setOption(index, event.target.value)}
                 />
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label={`Убрать вариант ${index + 1}`}
+                  aria-label={t("removeOption", { index: index + 1 })}
                   disabled={value.options.length <= 2}
                   onClick={() => removeOption(index)}
                 >
@@ -109,13 +111,13 @@ export function PollEditor({
 
             {value.options.length < MAX_POLL_OPTIONS ? (
               <Button type="button" variant="outline" size="sm" onClick={addOption}>
-                <Plus /> Ещё вариант
+                <Plus /> {t("addOption")}
               </Button>
             ) : null}
           </fieldset>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Сколько можно выбрать" htmlFor="poll-max">
+            <Field label={t("howMany")} htmlFor="poll-max">
               <Select
                 id="poll-max"
                 value={String(value.maxChoices)}
@@ -123,32 +125,32 @@ export function PollEditor({
               >
                 {Array.from({ length: Math.max(1, value.options.length) }, (_, index) => (
                   <option key={index + 1} value={index + 1}>
-                    {index === 0 ? "один вариант" : `до ${index + 1}`}
+                    {index === 0 ? t("oneChoice") : t("upTo", { count: index + 1 })}
                   </option>
                 ))}
               </Select>
             </Field>
 
-            <Field label="Закрыть через" htmlFor="poll-days">
+            <Field label={t("closeAfter")} htmlFor="poll-days">
               <Select
                 id="poll-days"
                 value={String(value.daysOpen)}
                 onChange={(event) => set("daysOpen", Number(event.target.value))}
               >
-                <option value="0">не закрывать</option>
-                <option value="1">сутки</option>
-                <option value="3">три дня</option>
-                <option value="7">неделю</option>
-                <option value="30">месяц</option>
+                <option value="0">{t("never")}</option>
+                <option value="1">{t("oneDay")}</option>
+                <option value="3">{t("threeDays")}</option>
+                <option value="7">{t("oneWeek")}</option>
+                <option value="30">{t("oneMonth")}</option>
               </Select>
             </Field>
           </div>
 
           <label className="flex items-start justify-between gap-4">
             <span>
-              <span className="text-sm font-medium">Анонимно</span>
+              <span className="text-sm font-medium">{t("anonymousLabel")}</span>
               <span className="mt-0.5 block text-xs text-muted-foreground">
-                Числа видны всегда; анонимность скрывает, кто за что проголосовал.
+                {t("anonymousHint")}
               </span>
             </span>
             <Switch
