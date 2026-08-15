@@ -186,7 +186,7 @@ services:
 
   redis:
     profiles: ["redis"]
-    image: redis:8.8-alpine
+    image: redis:8.10-alpine
     ports:
       - "127.0.0.1:${PORT_REDIS}:6379"
     volumes:
