@@ -41,7 +41,7 @@ export default async function SignUpPage({
 
   return (
     <Card className="p-6">
-      {/* The name of the forum is on the page already, beside the card. */}
+      {/* The name of the forum is on the page already, above the card. */}
       <h1 className="font-serif text-xl font-semibold tracking-tight">{t("signUpTitle")}</h1>
 
       {settings.registrationMode === "invite" ? (

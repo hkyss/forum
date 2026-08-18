@@ -11,7 +11,6 @@ import {
   uuid
 } from "drizzle-orm/pg-core";
 import { user } from "./auth";
-import { badgeKindEnum } from "./enums";
 
 /**
  * An event that changed reputation. A member's reputation is the sum of these rows, and the
@@ -45,12 +44,18 @@ export const badge = pgTable(
     slug: text("slug").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull(),
+    /** One emoji. The badge has to be recognisable in a row of twenty of them. */
     icon: text("icon"),
     color: text("color"),
-    kind: badgeKindEnum("kind").notNull().default("automatic"),
-    /** The award condition for automatic badges: { metric, threshold }. */
+    /**
+     * What the badge is granted for: one metric and the value it must reach. Empty only on a
+     * retired badge — a live one without a rule could never be earned by anyone.
+     */
     rule: jsonb("rule").$type<{ metric: string; threshold: number }>(),
+    /** How many hold it. Recomputed from the holders, since a rule change can lower it. */
     awardedCount: integer("awarded_count").notNull().default(0),
+    /** Retired: no longer awarded, still held by everyone it reached — see ADR 0011. */
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
   },
   (t) => [uniqueIndex("badges_slug_key").on(t.slug)]
@@ -65,7 +70,6 @@ export const userBadge = pgTable(
     badgeId: uuid("badge_id")
       .notNull()
       .references(() => badge.id, { onDelete: "cascade" }),
-    awardedById: text("awarded_by_id").references(() => user.id, { onDelete: "set null" }),
     awardedAt: timestamp("awarded_at", { withTimezone: true }).notNull().defaultNow()
   },
   (t) => [

@@ -19,8 +19,6 @@ export const FORUM_ERROR_KEYS = [
   "awaitingApproval",
   "badgeAlreadyHeld",
   "badgeNotFound",
-  "badgesAwardedByAdmin",
-  "badgesRemovedByAdmin",
   "bookmarkNotFound",
   "botActionWrongTrigger",
   "botConditionNeedsFlag",

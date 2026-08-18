@@ -44,6 +44,10 @@
      profile, a form — and the header and the footer stand on them too. Nothing narrows itself:
      a form that needs less width says so with its own grid, not with a narrower page. */
   --container-page: 72rem;
+
+  /* The form column. A field is only ever as wide as the answer it expects, and a door needs
+     no more of the page than that; it stands in the middle of it instead. */
+  --container-form: 25rem;
 }
 
 /*

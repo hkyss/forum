@@ -89,8 +89,24 @@ The accumulated numeric expression of how useful a member has been to the commun
 _Avoid_: karma, score, points
 
 **Badge**:
-An award granted to a member automatically once a condition is met.
+An award granted to a member by the forum itself once its [[badge rule]] holds. Never given by
+hand and never taken away by hand: what a badge says about a member is said by the forum. A
+badge the forum stops awarding retires rather than disappears — everyone already holding it
+keeps it.
 _Avoid_: achievement, trophy, medal
+
+**Badge rule**:
+What a [[badge]] is granted for: one [[metric]] and the value it must reach. It reads a
+member's accumulated history and never a single post — that is what tells it apart from a
+[[condition]], which a [[bot]] places on what its [[trigger]] brought it. Changing a rule
+re-decides who holds the badge; a metric that later falls takes nothing away.
+_Avoid_: criterion, requirement, formula
+
+**Metric**:
+One countable fact about a member that a [[badge rule]] reads: posts published, reputation,
+days on the forum. The list is closed — a badge may ask only for what the forum has already
+agreed to count.
+_Avoid_: counter, stat, measure
 
 ### Private exchange
 
@@ -130,6 +146,12 @@ How many people are reading a topic right now — as a number, without names. De
 anonymous: reading on a forum is private, and a named list would conflict with [[ignore]] and
 with closed categories.
 _Avoid_: online list, who is here, activity
+
+**Visit**:
+A day on which a member came to the forum. Kept as a count of days and nothing more: which day
+it was, and what was read on it, is not recorded — so a visit says no more about reading than
+[[presence]] already declines to say.
+_Avoid_: session, login, hit
 
 ### Mail
 
@@ -213,3 +235,25 @@ One thing done to the forum: hiding a post, tagging a topic, raising a [[report]
 carries the same name whether a [[moderator]] or a [[bot]] takes it, and either way leaves an
 [[audit entry]]. A [[warning]], a [[mute]] and a [[ban]] are actions no bot may take.
 _Avoid_: effect, outcome, operation, command
+
+### Appearance
+
+**Livery**:
+The visual character of one installation — its palette, its typefaces, its density, its shapes
+and its ornament. An [[admin]] chooses one, and it is the same for everyone who reads the
+forum. A livery is a set of values and never an arrangement of the page: every livery draws
+the same screens (see [ADR 0010](docs/adr/0010-colour-comes-back-as-three-liveries.md)).
+_Avoid_: skin, style, design, brand, theme — the word "theme" belongs to the light and dark
+schemes
+
+**Theme**:
+A reader's choice between the light scheme and the dark one. It belongs to whoever is reading
+— a [[member]] or a [[guest]] — and never to the forum. Every [[livery]] carries both schemes
+and says which of them a reader who has chosen nothing is shown.
+_Avoid_: colour scheme, dark mode, appearance
+
+**Colour slot**:
+One place in a [[livery]]'s palette that a [[category]], a [[tag]] or a [[badge]] may be given.
+The community chooses the slot, the livery decides what colour that slot holds — so the
+community's colours move with the livery instead of fighting it.
+_Avoid_: colour, hex, swatch, palette entry

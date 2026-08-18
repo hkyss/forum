@@ -762,8 +762,6 @@
     "awaitingApproval": "Your request to join is still waiting for a decision",
     "badgeAlreadyHeld": "The member already has this badge",
     "badgeNotFound": "Badge not found",
-    "badgesAwardedByAdmin": "Badges are awarded by hand by an admin",
-    "badgesRemovedByAdmin": "Badges are removed by an admin",
     "bookmarkNotFound": "Bookmark not found",
     "botActionWrongTrigger": "That action is not available under this trigger",
     "botConditionNeedsFlag": "The condition needs a yes or a no",

@@ -20,7 +20,7 @@ import {
   user,
   userBadge
 } from "../lib/db/schema";
-import { awardBadgeManually, evaluateBadges, listBadges, revokeBadge } from "../lib/badges";
+import { evaluateBadges, listBadges } from "../lib/badges";
 import { buildDigest, unsubscribeByToken, usersDueForDigest } from "../lib/notifications/digest";
 import { createTopic } from "../lib/forum/write";
 import type { CurrentUser } from "../lib/auth/session";
@@ -90,21 +90,20 @@ beforeAll(async () => {
       slug: badgeSlugs[0],
       name: "Тестовый автор",
       description: "Три сообщения.",
-      kind: "automatic",
       rule: { metric: "posts", threshold: 3 }
     },
     {
       slug: badgeSlugs[1],
       name: "Тестовый ветеран",
       description: "Тысяча дней на форуме.",
-      kind: "automatic",
       rule: { metric: "days", threshold: 1000 }
     },
     {
       slug: badgeSlugs[2],
       name: "Тестовая награда",
-      description: "Выдаётся руками.",
-      kind: "manual"
+      description: "Больше не выдаётся.",
+      rule: { metric: "posts", threshold: 1 },
+      retiredAt: new Date()
     }
   ]);
 
@@ -175,54 +174,14 @@ describe("awarding badges", () => {
     expect(row.awardedCount).toBe(1);
   });
 
-  it("a manual badge is never awarded automatically", async () => {
+  it("a retired badge is not awarded, even to whoever meets its rule", async () => {
+    const awarded = await evaluateBadges(ids.member);
+    expect(awarded).not.toContain(badgeSlugs[2]);
+
     const badges = await listBadges(viewerFor("member", "member"));
-    const manual = badges.find((item) => item.slug === badgeSlugs[2]);
+    const retired = badges.find((item) => item.slug === badgeSlugs[2]);
 
-    expect(manual?.kind).toBe("manual");
-    expect(manual?.owned).toBe(false);
-  });
-});
-
-describe("awarding by hand", () => {
-  it("is open to an admin and closed to a member", async () => {
-    const denied = await awardBadgeManually(viewerFor("member", "member"), {
-      username: `${RUN}-member`,
-      badgeSlug: badgeSlugs[2]
-    });
-    expect(denied.ok).toBe(false);
-
-    const granted = await awardBadgeManually(viewerFor("admin", "admin"), {
-      username: `${RUN}-member`,
-      badgeSlug: badgeSlugs[2]
-    });
-    expect(granted.ok).toBe(true);
-  });
-
-  it("does not award one badge twice", async () => {
-    const again = await awardBadgeManually(viewerFor("admin", "admin"), {
-      username: `${RUN}-member`,
-      badgeSlug: badgeSlugs[2]
-    });
-
-    expect(again.ok).toBe(false);
-    if (again.ok) return;
-    expect(again.error.key).toBe("badgeAlreadyHeld");
-  });
-
-  it("is removed along with the counter", async () => {
-    const removed = await revokeBadge(viewerFor("admin", "admin"), {
-      username: `${RUN}-member`,
-      badgeSlug: badgeSlugs[2]
-    });
-    expect(removed.ok).toBe(true);
-
-    const [row] = await db
-      .select({ awardedCount: badge.awardedCount })
-      .from(badge)
-      .where(eq(badge.slug, badgeSlugs[2]));
-
-    expect(row.awardedCount).toBe(0);
+    expect(retired?.owned).toBe(false);
   });
 });
 

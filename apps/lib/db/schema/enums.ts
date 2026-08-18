@@ -129,8 +129,6 @@ export const EMAIL_STATES = ["queued", "sent", "blocked", "failed"] as const;
 
 export type EmailState = (typeof EMAIL_STATES)[number];
 
-export const badgeKindEnum = pgEnum("badge_kind", ["automatic", "manual"]);
-
 export const draftKindEnum = pgEnum("draft_kind", ["topic", "post", "message"]);
 
 export const uploadKindEnum = pgEnum("upload_kind", ["avatar", "attachment"]);

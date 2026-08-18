@@ -762,8 +762,6 @@
     "awaitingApproval": "Заявку на вступление ещё не рассмотрели",
     "badgeAlreadyHeld": "У участника уже есть этот бейдж",
     "badgeNotFound": "Бейдж не найден",
-    "badgesAwardedByAdmin": "Бейджи вручную выдаёт администратор",
-    "badgesRemovedByAdmin": "Бейджи снимает администратор",
     "bookmarkNotFound": "Закладка не найдена",
     "botActionWrongTrigger": "Это действие недоступно на выбранном событии",
     "botConditionNeedsFlag": "Условию нужно «да» или «нет»",

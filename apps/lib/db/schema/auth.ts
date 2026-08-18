@@ -57,6 +57,12 @@ export const user = pgTable(
     isTrusted: boolean("is_trusted").notNull().default(false),
     signature: text("signature"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    /**
+     * How many separate days the member has come to the forum. Kept as a count and not as a
+     * history: which days those were is nobody's business but theirs — see the glossary on
+     * visits and on presence.
+     */
+    daysVisited: integer("days_visited").notNull().default(0),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
 
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

@@ -1,5 +1,9 @@
 # Colour belongs to the community, not to the engine
 
+_Superseded in part by [ADR 0010](0010-colour-comes-back-as-three-liveries.md): the engine now
+ships three liveries and its accent carries colour. What stands is the refusal below it — no
+colour an admin picks freely, and no accent outside the palettes the engine checks itself._
+
 The interface is built on an achromatic scale. The only colour on screen is the colours an
 admin gave their categories, plus three service states: solved, warning, error. The engine has
 no brand colour, no themes and no configurable accent.

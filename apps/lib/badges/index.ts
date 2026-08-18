@@ -1,10 +1,8 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../db";
 import { badge, user, userBadge } from "../db/schema";
 import { notifyOne } from "../notifications/dispatch";
 import type { Viewer } from "../permissions";
-import type { WriteResult } from "../forum/write";
-import { err } from "../errors";
 
 /**
  * Badges are awarded by one rule of the form "a metric reached a threshold". The rule lives
@@ -68,7 +66,8 @@ export async function evaluateBadges(userId: string): Promise<string[]> {
       rule: badge.rule
     })
     .from(badge)
-    .where(eq(badge.kind, "automatic"));
+    // A retired badge stays on the profiles that hold it and is never granted again.
+    .where(isNull(badge.retiredAt));
 
   if (candidates.length === 0) return [];
 
@@ -126,7 +125,6 @@ export type BadgeSummary = {
   description: string;
   icon: string | null;
   color: string | null;
-  kind: "automatic" | "manual";
   rule: { metric: string; threshold: number } | null;
   awardedCount: number;
   /** Whether the viewer has it. */
@@ -151,7 +149,6 @@ export async function listBadges(viewer: Viewer): Promise<BadgeSummary[]> {
     description: row.description,
     icon: row.icon,
     color: row.color,
-    kind: row.kind,
     rule: row.rule,
     awardedCount: row.awardedCount,
     owned: ownedIds.has(row.id)
@@ -173,97 +170,6 @@ export async function badgeHolders(slug: string, limit = 100) {
     .where(eq(badge.slug, slug))
     .orderBy(desc(userBadge.awardedAt))
     .limit(limit);
-}
-
-/**
- * Awarding by hand. It exists because not every merit is expressible as a metric — "helped
- * move the forum" cannot be written as a rule.
- */
-export async function awardBadgeManually(
-  viewer: Viewer,
-  input: { username: string; badgeSlug: string }
-): Promise<WriteResult<{ awarded: boolean }>> {
-  const actor = viewer.user;
-  if (!actor || viewer.role !== "admin") {
-    return { ok: false, error: err("badgesAwardedByAdmin") };
-  }
-
-  const [target] = await db
-    .select({ id: user.id })
-    .from(user)
-    .where(eq(sql`lower(${user.username})`, input.username.trim().replace(/^@/, "").toLowerCase()))
-    .limit(1);
-
-  if (!target) return { ok: false, error: err("memberNotFound") };
-
-  const [item] = await db
-    .select({ id: badge.id, name: badge.name, slug: badge.slug })
-    .from(badge)
-    .where(eq(badge.slug, input.badgeSlug))
-    .limit(1);
-
-  if (!item) return { ok: false, error: err("badgeNotFound") };
-
-  const inserted = await db
-    .insert(userBadge)
-    .values({ userId: target.id, badgeId: item.id, awardedById: actor.id })
-    .onConflictDoNothing()
-    .returning({ badgeId: userBadge.badgeId });
-
-  if (inserted.length === 0) {
-    return { ok: false, error: err("badgeAlreadyHeld") };
-  }
-
-  await db
-    .update(badge)
-    .set({ awardedCount: sql`${badge.awardedCount} + 1` })
-    .where(eq(badge.id, item.id));
-
-  await notifyOne({
-    userId: target.id,
-    actorId: actor.id,
-    type: "badge",
-    data: { badgeSlug: item.slug, badgeName: item.name }
-  });
-
-  return { ok: true, value: { awarded: true } };
-}
-
-export async function revokeBadge(
-  viewer: Viewer,
-  input: { username: string; badgeSlug: string }
-): Promise<WriteResult<null>> {
-  if (!viewer.user || viewer.role !== "admin") {
-    return { ok: false, error: err("badgesRemovedByAdmin") };
-  }
-
-  const [target] = await db
-    .select({ id: user.id })
-    .from(user)
-    .where(eq(sql`lower(${user.username})`, input.username.trim().replace(/^@/, "").toLowerCase()))
-    .limit(1);
-
-  const [item] = await db
-    .select({ id: badge.id })
-    .from(badge)
-    .where(eq(badge.slug, input.badgeSlug))
-    .limit(1);
-
-  if (!target || !item) return { ok: false, error: err("memberOrBadgeNotFound") };
-
-  const removed = await db
-    .delete(userBadge)
-    .where(and(eq(userBadge.userId, target.id), eq(userBadge.badgeId, item.id)))
-    .returning({ badgeId: userBadge.badgeId });
-
-  if (removed.length > 0) {
-    await db
-      .update(badge)
-      .set({ awardedCount: sql`greatest(0, ${badge.awardedCount} - 1)` })
-      .where(eq(badge.id, item.id));
-  }
-
-  return { ok: true, value: null };
 }
 
 /**
