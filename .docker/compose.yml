@@ -119,7 +119,7 @@ services:
   # supported image instead of bloating every runtime image.
   e2e:
     profiles: ["e2e"]
-    image: mcr.microsoft.com/playwright:v1.62.1-noble
+    image: mcr.microsoft.com/playwright:v1.63.0-noble
     env_file: *app-env-file
     working_dir: /workspace/apps
     environment:
